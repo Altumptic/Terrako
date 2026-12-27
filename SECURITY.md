@@ -1,5 +1,13 @@
 # Security policy
 
+> [!WARNING]
+> **Support for Terrako ends on 31 December 2026.** After that day there are no new versions and no
+> security fixes, for any version and at any severity. Do not expect a fix. The timelines and promises
+> below apply only until then. The code stays under the [Apache License 2.0](LICENSE). [What ends and why](https://altumptic.com/2027#tools).
+>
+> **If you use it:** Terrako reads untrusted programs and will get no more fixes. Open hostile files only
+> inside an isolated virtual machine, or use a maintained tool.
+
 Terrako follows the [Altumptic vulnerability disclosure policy](https://altumptic.com/security). This page is the short version for this repository. Other project pages: [SUPPORT.md](SUPPORT.md) (where to take what), [GOVERNANCE.md](GOVERNANCE.md) (who decides) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Reporting a vulnerability
@@ -66,12 +74,14 @@ No independent audit of any release has been done (`AUDIT:NONE`). Known limits a
 
 | Version | Released | Channel | Security fixes |
 | --- | --- | --- | --- |
-| 0.11.0 | 2026-12-22 | Early (0.y.z) | yes: the latest release only |
-| 0.10.0 | 2026-12-21 | Early (0.y.z) | until 2027-01-21 (30 days after 0.11.0) |
+| 0.11.0 | 2026-12-22 | Early (0.y.z) | until 2026-12-31: the latest release only |
+| 0.10.0 | 2026-12-21 | Early (0.y.z) | until 2026-12-31 |
 | 0.10.0-rc.2, 0.10.0-rc.1 | 2026-12-18, 2026-11-14 | Release candidate | no: replaced by 0.10.0 |
-| 0.9.0 | 2026-11-14 | Early (0.y.z) | until 2027-01-19 (30 days after 0.10.0) |
+| 0.9.0 | 2026-11-14 | Early (0.y.z) | until 2026-12-31 |
 | older | | Early (0.y.z) | end of life |
 
 Dates are real; a change to this table is dated in the CHANGELOG.
 
-Terrako is in the Early channel (version 0.y.z): only the latest release receives security fixes (see [docs/RELEASING.md](docs/RELEASING.md) for versioning and why). A security fix ships as a patch release as soon as it is verified, with the advisory in the CHANGELOG. Releases are published at <https://github.com/Altumptic/Terrako/releases>; [docs/VERIFY.md](docs/VERIFY.md) shows how to check that a download is genuine.
+**Support ends on 31 December 2026, for every version.** After that day no version gets security fixes.
+
+Terrako is in the Early channel (version 0.y.z): only the latest release receives security fixes (see [docs/RELEASING.md](docs/RELEASING.md) for versioning and why). Until 31 December 2026 a security fix ships as a patch release as soon as it is verified, with the advisory in the CHANGELOG. Releases are published at <https://github.com/Altumptic/Terrako/releases>; [docs/VERIFY.md](docs/VERIFY.md) shows how to check that a download is genuine.

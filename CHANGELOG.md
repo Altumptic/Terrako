@@ -2,6 +2,13 @@
 
 Notable changes in each release. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [SemVer](https://semver.org/) (0.x: minor versions may change behaviour). Release notes on GitHub have the download links and how to verify them.
 
+## Unreleased
+
+### Changed
+
+- 2026-12-27: support for Terrako ends on 31 December 2026. After that day there are no new versions and no
+  security fixes; the supported-versions table in SECURITY.md is changed to match. See [altumptic.com/2027#tools](https://altumptic.com/2027#tools).
+
 ## 0.12.0 — 2026-12-23
 
 ### Security
