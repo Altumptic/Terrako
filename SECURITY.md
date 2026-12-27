@@ -74,7 +74,8 @@ No independent audit of any release has been done (`AUDIT:NONE`). Known limits a
 
 | Version | Released | Channel | Security fixes |
 | --- | --- | --- | --- |
-| 0.11.0 | 2026-12-22 | Early (0.y.z) | until 2026-12-31: the latest release only |
+| 0.12.0 | 2026-12-27 | Early (0.y.z) | until 2026-12-31: the latest release |
+| 0.11.0 | 2026-12-22 | Early (0.y.z) | until 2026-12-31; the fixes are in 0.12.0, so update |
 | 0.10.0 | 2026-12-21 | Early (0.y.z) | until 2026-12-31 |
 | 0.10.0-rc.2, 0.10.0-rc.1 | 2026-12-18, 2026-11-14 | Release candidate | no: replaced by 0.10.0 |
 | 0.9.0 | 2026-11-14 | Early (0.y.z) | until 2026-12-31 |

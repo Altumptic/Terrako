@@ -4,12 +4,12 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
-### Changed
+## 0.12.0 — 2026-12-27
 
-- 2026-12-27: support for Terrako ends on 31 December 2026. After that day there are no new versions and no
-  security fixes; the supported-versions table in SECURITY.md is changed to match. See [altumptic.com/2027#tools](https://altumptic.com/2027#tools).
-
-## 0.12.0 — 2026-12-23
+**This is the last release of Terrako. Update to it: it has the security fixes below.** Support ends on 31 December
+2026: after that day there are no new versions and no security fixes. Terrako reads untrusted programs, so from then
+on open hostile files only inside an isolated virtual machine, or use a maintained tool. See
+[altumptic.com/2027#tools](https://altumptic.com/2027#tools).
 
 ### Security
 - The build tools use node-tar 8.1.12 instead of 7.5.24, which removes the 22 node-tar advisories (symlink escapes, PAX header injection, memory exhaustion on crafted archives) that the dependency audit had accepted until 31 January 2027 (PSB-EX-7). tar runs only on the build machine; the app itself has no runtime dependencies.
