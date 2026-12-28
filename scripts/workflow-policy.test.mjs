@@ -44,3 +44,17 @@ test("the audit job checks how old a new dependency is", () => {
   const ci = read(".github/workflows/ci.yml");
   assert.match(ci, /node scripts\/dependency-age\.mjs --base/);
 });
+
+test("a release is uploaded as a draft, published when complete, and checked for its lock", () => {
+  const ci = read(".github/workflows/ci.yml");
+  const upload = ci.indexOf("uses: softprops/action-gh-release@");
+  const step = ci.slice(upload, ci.indexOf("\n      - ", upload));
+  assert.match(step, /^ {10}draft: true$/m);
+  assert.doesNotMatch(step, /make_latest|prerelease:/, "publishing is decided by the later step");
+  const compared = ci.indexOf('diff "$RUNNER_TEMP/expected-assets.txt"');
+  const published = ci.indexOf("--draft=false");
+  const verified = ci.indexOf('gh release verify "$TAG"');
+  assert.ok(upload > 0 && compared > upload && published > compared && verified > published);
+  assert.match(ci, /--draft=false --prerelease --latest=false/);
+  assert.match(ci, /gh release verify-asset "\$TAG"/);
+});

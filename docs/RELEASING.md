@@ -44,6 +44,8 @@ Everything below is checked by `node scripts/release.mjs check` (CI runs it on e
 
 If a published release turns out to be broken: do not delete or retag it. Mark it in the CHANGELOG and on its page ("Superseded by 0.10.1: …"), fix on `main`, and release the next patch.
 
+The publish job uploads every file to a draft, checks that the draft holds exactly those files, and only then publishes it. With *release immutability* on (Settings → General → Releases) GitHub then locks the files and the tag: the notes can still be edited, the files cannot, so a bad file is replaced only by a new version. The job runs `gh release verify` on a locked release and warns when a release is not locked. A failed publish job leaves a draft behind; delete the draft or re-run the job.
+
 ## Signed tags
 
 A release tag is signed with an SSH key listed in [keys/allowed_signers](../keys/allowed_signers). Set it up once:

@@ -59,6 +59,7 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | Releases are built and signed by CI from a signed tag | ⚠️ | CI builds, signs and attests every file from the tag (`ci.yml` publish job; nothing is uploaded by hand). The tags are annotated but not cryptographically signed: the check is wired (`scripts/verify-tag.mjs`) and enforces once `keys/allowed_signers` lists a key. PSB-EX-9 |
 | Honest, dated notes; no silent security fixes | ✅ | CHANGELOG, release notes template |
 | Nothing is deleted | ✅ | A bad release is withdrawn with a notice |
+| The platform locks each release (1.2, REL-8) | ❌ | The publish job uploads to a draft, publishes it when complete and verifies the lock (`ci.yml`), but release immutability is not yet turned on in the repository settings. Releases already published will stay unlocked |
 | Support table with real dates | ✅ | [SECURITY.md](../SECURITY.md#supported-versions) |
 | Response targets (Critical 72 h / 7 days, High 7 / 30 days, Medium 90 days) | ✅ | [SECURITY.md](../SECURITY.md#what-you-can-expect) |
 | Marketing words forbidden by the baseline ("military-grade", "unhackable", "100% anonymous", "AI-secured") | ✅ | Not used anywhere in the repository; checked by `scripts/release.mjs check` |
