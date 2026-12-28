@@ -455,6 +455,8 @@ mod tests {
             entropy: 0.0,
             entropy_map: Vec::new(),
             hashes: Hashes { md5: String::new(), sha1: String::new(), sha256: String::new(), imphash: None },
+            source_sha256: None,
+            source_size: None,
             sections,
             imports: Vec::new(),
             exports: Vec::new(),

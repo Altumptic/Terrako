@@ -85,3 +85,14 @@ test("sizes and hashes", () => {
   assert.equal(L.shortHash("c2580b15aaaaaaaaaaaaaaaaaaaa3753e"), "c2580b15…3753e");
   assert.equal(L.shortHash("abcd"), "abcd");
 });
+
+test("a decoded image shows the file's own fingerprint beside the image's", () => {
+  const hashes = { sha256: "a".repeat(64), sha1: "", md5: "", imphash: null };
+  assert.deepEqual(L.decodedFrom({ hashes, source_sha256: "b".repeat(64), source_size: 2816 }), { sha256: "b".repeat(64), size: 2816 });
+  // A plain image is the file itself, and other formats carry nothing.
+  assert.equal(L.decodedFrom({ hashes, source_sha256: "a".repeat(64), source_size: 1024 }), null);
+  assert.equal(L.decodedFrom({ hashes }), null);
+  const inspector = readFileSync(join(root, "src/components/Inspector.tsx"), "utf8");
+  assert.match(inspector, /decodedFrom\(info\)/);
+  assert.match(inspector, /about\.sha256\.file/);
+});

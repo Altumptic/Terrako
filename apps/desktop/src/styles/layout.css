@@ -1240,6 +1240,11 @@
   color: var(--text);
   font-size: var(--fs-sm);
 }
+.print-note {
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
 .insp-more {
   margin: 0 0 8px;
 }

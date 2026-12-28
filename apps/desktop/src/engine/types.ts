@@ -141,7 +141,11 @@ export interface BinaryInfo {
   image_base: number;
   entropy: number;
   entropy_map: number[];
+  /** Of the bytes analysed: for a firmware or raw image the decoded image (see source_sha256). */
   hashes: Hashes;
+  /** Firmware and raw images only: the SHA-256 and size of the file on disk. */
+  source_sha256?: string;
+  source_size?: number;
   sections: Section[];
   imports: Import[];
   exports: Export[];

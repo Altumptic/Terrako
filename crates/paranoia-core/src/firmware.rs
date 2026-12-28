@@ -950,6 +950,30 @@ mod tests {
         }
     }
 
+    /// A HEX file's fingerprint is that of its text, which `sha256sum` shows; the image decoded
+    /// from it has another, and keeps keying the annotations.
+    #[test]
+    fn a_firmware_image_keeps_the_fingerprint_of_its_file() {
+        let base = 0x0800_0000u32;
+        let img = cortex_image(base, 0x400);
+        let opts = RawOptions::for_arch("thumb", base as u64).unwrap();
+        let hex = as_intel_hex(&img, base, None).into_bytes();
+        let (text_hash, image_hash) = (crate::metrics::hashes(&hex).sha256, crate::metrics::hashes(&img).sha256);
+        let size = hex.len() as u64;
+
+        let h = crate::Binary::load_raw("fw.hex", hex, &opts).unwrap();
+        assert_eq!(h.info().source_sha256.as_deref(), Some(text_hash.as_str()));
+        assert_eq!(h.info().source_size, Some(size));
+        assert_eq!(h.info().hashes.sha256, image_hash);
+        assert_ne!(text_hash, image_hash);
+        assert!(h.info().file_size < size);
+
+        // A plain image is its own decoded form.
+        let b = crate::Binary::load_raw("fw.bin", img, &opts).unwrap();
+        assert_eq!(b.info().source_sha256.as_deref(), Some(b.info().hashes.sha256.as_str()));
+        assert_eq!(b.info().source_size, Some(b.info().file_size));
+    }
+
     /// Functions nothing calls are found in a raw image by their frame set-up after the previous
     /// function's end, on CPUs with no unwind table to say where they are.
     #[test]

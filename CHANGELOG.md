@@ -12,6 +12,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
 - A language chosen in the settings menu stays: Preferences no longer puts the old one back with the next change there. The theme and language shown as selected are the same in both places, and the navigation band takes the new colours at once.
 - The window starts in the colours of the theme you last used, not in the colours of an old palette.
+- For Intel HEX, S-record and raw images the fingerprint panel shows the SHA-256 of the file (the one `sha256sum` gives) beside that of the decoded image, and says which size and hashes belong to which. `paranoia info` and the MCP file summary show both too.
 - The sizes of recent files use the decimal separator of the interface language.
 - Shortcuts work with the Ukrainian keyboard layout: N, X, ;, C, D and the others, and the Ctrl and Alt combinations. They also work with Caps Lock on (Ctrl+B and Ctrl+J did not).
 - Ctrl+P, Ctrl+Y and other combinations no longer also run the single-letter command of the listing, the graph or the pseudocode (Ctrl+P could create a function, Ctrl+Y could open the prototype editor).

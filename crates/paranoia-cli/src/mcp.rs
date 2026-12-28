@@ -1166,6 +1166,9 @@ fn info_text(b: &Binary) -> String {
         i.entropy,
         i.hashes.sha256
     );
+    if let Some((sha256, size)) = crate::decoded_from(i) {
+        out.push_str(&format!("file sha256 {sha256} ({size} bytes; the size and sha256 above are of the decoded image)\n"));
+    }
     out.push_str(&format!("imports {}, exports {}, libraries {}\n\nsections\n", i.imports.len(), i.exports.len(), i.libraries.len()));
     for s in &i.sections {
         out.push_str(&format!("  {:<12} {:#x} size {:#x} {} entropy {:.2}\n", s.name, s.vaddr, s.vsize, s.perms, s.entropy));

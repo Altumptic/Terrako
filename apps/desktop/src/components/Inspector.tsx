@@ -1,5 +1,5 @@
 import { Bookmark, MessageSquare } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 import { desktop } from "../engine/client";
 import type { Xref } from "../engine/types";
@@ -8,6 +8,8 @@ import { useT, type Key, type TFunction } from "../i18n";
 import { withKeys } from "../shortcuts";
 import { fmtAddr, hex, useStore } from "../store";
 import type { Facts } from "../useFacts";
+import { decodedFrom } from "./overview/logic";
+import { useFormatSize } from "./overview/shared";
 
 const KIND_KEY: Record<Xref["kind"], Key> = { call: "xref.call", jump: "xref.jump", data: "xref.data" };
 const LIST_LIMIT = 12;
@@ -40,8 +42,16 @@ function FileColumn() {
   const entry = main?.address ?? info.entry ?? functions[0]?.address ?? null;
   const strings = stats?.strings ?? 0;
 
+  const size = useFormatSize();
+  // A HEX, S-record or raw image: the file and the image decoded from it have different fingerprints, both shown.
+  const file = decodedFrom(info);
+  const prints = [
+    ...(file ? [{ label: t("about.sha256.file"), value: file.sha256 }] : []),
+    { label: t(file ? "about.sha256.image" : "about.sha256"), value: info.hashes.sha256 },
+    { label: t(file ? "about.md5.image" : "about.md5"), value: info.hashes.md5 },
+  ];
   const copy = async () => {
-    const text = `SHA-256: ${info.hashes.sha256}\nMD5: ${info.hashes.md5}`;
+    const text = prints.map((p) => `${p.label}: ${p.value}`).join("\n");
     try {
       await navigator.clipboard.writeText(text);
       st().toast(t("common.copied"), "success");
@@ -89,15 +99,16 @@ function FileColumn() {
           {t("about.fingerprint")}
         </h2>
         <dl className="print">
-          <dt>{t("about.sha256")}</dt>
-          <dd className="mono" title={info.hashes.sha256}>
-            {shortHash(info.hashes.sha256)}
-          </dd>
-          <dt>{t("about.md5")}</dt>
-          <dd className="mono" title={info.hashes.md5}>
-            {shortHash(info.hashes.md5)}
-          </dd>
+          {prints.map((p) => (
+            <Fragment key={p.label}>
+              <dt>{p.label}</dt>
+              <dd className="mono" title={p.value}>
+                {shortHash(p.value)}
+              </dd>
+            </Fragment>
+          ))}
         </dl>
+        {file && <p className="print-note">{t("about.print.decoded", { file: size(file.size), image: size(info.file_size) })}</p>}
         <button className="btn sm" onClick={copy}>
           {t("common.copy")}
         </button>
