@@ -3,6 +3,7 @@ import { useRef } from "react";
 
 import { useT, type Key } from "../i18n";
 import { withKeys } from "../shortcuts";
+import { StitchDivider } from "../stitch/Divider";
 import { archLabel, fmtAddr, formatLabel, useStore, type CenterTab } from "../store";
 import { useFacts, type Facts } from "../useFacts";
 import { Console } from "./Console";
@@ -36,6 +37,7 @@ export function Workspace() {
   return (
     <div className="workspace">
       <Header facts={facts} />
+      <StitchDivider className="topbar-band" />
       <div className={`shell ${sidebarOpen ? "" : "no-side"} ${inspectorOpen ? "" : "no-insp"}`}>
         {sidebarOpen && <Sidebar />}
         <Stage facts={facts} />

@@ -5,6 +5,7 @@ import { CODE_SIZES, DEFAULTS, SCALES, type DefaultTabPref, type PseudoModePref 
 import { DEFAULT_ANALYSIS, MIN_STRING_LENGTHS, readAnalysisOptions, saveAnalysisOptions, type AnalysisOptions } from "../analysisOptions";
 import { desktop } from "../engine/client";
 import { fmtAddr, useStore } from "../store";
+import { StitchDivider } from "../stitch/Divider";
 import { LANGS, useT, type Key } from "../i18n";
 import { ThemePicker } from "./ThemePicker";
 import { useModal } from "./useModal";
@@ -65,6 +66,7 @@ export function PreferencesDialog() {
         <h2 className="modal-title" id="prefs-title">
           {t("dlg.prefs.title")}
         </h2>
+        <StitchDivider className="dialog-band" />
         <h3 className="pref-section">{t("dlg.prefs.look")}</h3>
         <div className="pref-row">
           <label id="pref-lang">{t("pref.language")}</label>
@@ -134,6 +136,7 @@ export function PreferencesDialog() {
           <label htmlFor="pref-bytes">{t("dlg.prefs.showBytes")}</label>
           <input id="pref-bytes" type="checkbox" checked={prefs.showBytesDefault} onChange={(e) => change({ showBytesDefault: e.target.checked })} />
         </div>
+        <StitchDivider className="dialog-band" />
         <h3 className="pref-section">{t("dlg.prefs.analysis")}</h3>
         <div className="pref-row">
           <label htmlFor="pref-gapScan">{t("dlg.prefs.gapScan")}</label>
@@ -179,6 +182,7 @@ export function PreferencesDialog() {
         )}
         {desktop && (
           <>
+            <StitchDivider className="dialog-band" />
             <h3 className="pref-section">{t("dlg.prefs.agents")}</h3>
             <div className="pref-buttons">
               <button type="button" className="btn sm" onClick={() => openInstead("aiSettingsOpen")}>

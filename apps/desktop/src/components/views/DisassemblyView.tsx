@@ -7,6 +7,7 @@ import { keyOf } from "../../keys";
 import { hasNumber, openEnumDialog, setOperand, toggleHex } from "../../operands";
 import { useT } from "../../i18n";
 import { hex, useStore } from "../../store";
+import { Empty } from "../../stitch/Empty";
 import { labelHints } from "./labelHints";
 import { InstructionText } from "./Listing";
 
@@ -303,7 +304,7 @@ export function DisassemblyView() {
   };
 
   if (!info.disassembly_supported) {
-    return <div className="empty">{t("view.code.unsupported")}</div>;
+    return <Empty>{t("view.code.unsupported")}</Empty>;
   }
   if (error) return <div className="empty">{error}</div>;
 

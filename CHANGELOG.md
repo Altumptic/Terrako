@@ -7,6 +7,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 ### Added
 - Two themes in Altumptic's black, white and red: **vyshyvanka** and **vyshyvanka night**.
 - A theme picker with System and six themes, each shown in its own colours, in Preferences; the settings menu lists the same seven. The two high-contrast themes are choices in the picker, which replaces the separate high-contrast switch.
+- Embroidery around the work: bands on the welcome screen, under the header and in About and Preferences, a small square that sews itself while a file loads (still with reduced motion) and a rhomb over empty lists. Never under code.
 
 ### Fixed
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.

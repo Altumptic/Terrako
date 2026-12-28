@@ -22,8 +22,15 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     OUTPUT_DEBUG_STRING_EVENT, WOW64_CONTEXT, WOW64_CONTEXT_ALL,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, TerminateProcess, CREATE_NEW_CONSOLE, DEBUG_ONLY_THIS_PROCESS, PROCESS_INFORMATION, STARTUPINFOW,
+    CreateProcessW, TerminateProcess, DEBUG_ONLY_THIS_PROCESS, PROCESS_INFORMATION, STARTUPINFOW,
 };
+
+/// A debugged console program gets a window of its own. Under test it gets a console without a window,
+/// so running the tests does not fill the desktop with terminals.
+#[cfg(not(test))]
+const CONSOLE_FLAG: u32 = windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
+#[cfg(test)]
+const CONSOLE_FLAG: u32 = windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const TRAP_FLAG: u32 = 0x100;
 /// Exception codes a 32-bit (WOW64) debuggee raises for `int3` and the trap flag.
@@ -269,7 +276,7 @@ impl Worker {
                 std::ptr::null(),
                 std::ptr::null(),
                 0,
-                DEBUG_ONLY_THIS_PROCESS | CREATE_NEW_CONSOLE,
+                DEBUG_ONLY_THIS_PROCESS | CONSOLE_FLAG,
                 std::ptr::null(),
                 dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
                 &si,

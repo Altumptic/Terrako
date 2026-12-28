@@ -18,6 +18,7 @@ import { ContextMenu } from "./components/ContextMenu";
 import { XrefsDialog } from "./components/XrefsDialog";
 import { Toasts } from "./components/Toasts";
 import { Welcome } from "./components/Welcome";
+import { Sewing } from "./stitch/Sewing";
 import { Workspace } from "./components/Workspace";
 import { desktop } from "./engine/client";
 import { debug } from "./debug";
@@ -188,8 +189,8 @@ export function App() {
       {loading && (
         <div className="loading-veil">
           <div className="loading-card" role="status" aria-live="polite" aria-label={tr("common.loading")}>
-            <div className="loading-orbit">
-              <div className="spinner big" />
+            <div className="loading-sew">
+              <Sewing size={62} loop />
             </div>
             <div className="loading-name mono">{loading.name}</div>
             <div className="loading-phase">{loading.phase}</div>

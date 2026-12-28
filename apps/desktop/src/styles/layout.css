@@ -17,6 +17,41 @@
   padding: 0 20px;
   background: var(--bg-window);
 }
+/* ---- Embroidery in the frame: bands round the work, never under code. Still, flat, hidden from screen readers. ---- */
+.stitch-divider {
+  flex: none;
+  overflow: hidden;
+  border-radius: 2px;
+}
+.welcome-band {
+  margin: 0 20px;
+}
+.foot-band {
+  margin-top: 40px;
+}
+.foot-band + .welcome-foot {
+  margin-top: 16px;
+}
+.topbar-band {
+  margin: 0 20px 8px;
+}
+.dialog-band {
+  margin: var(--sp-5) 0 0;
+}
+.dialog-band + .pref-section {
+  margin-top: var(--sp-3);
+}
+.about .dialog-band {
+  align-self: stretch;
+  margin-top: var(--sp-3);
+}
+/* Where space is tight the dividers of the workspace and the dialogs give their rows back. */
+@media (max-height: 700px), (max-width: 999px) {
+  .topbar-band,
+  .dialog-band {
+    display: none;
+  }
+}
 .welcome-inner {
   max-width: 760px;
   margin: 0 auto;
@@ -283,19 +318,8 @@
   border: 1px solid var(--line-2);
   box-shadow: none;
 }
-.loading-orbit {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: var(--accent-soft);
+.loading-sew {
   margin-bottom: 8px;
-}
-.spinner.big {
-  width: 28px;
-  height: 28px;
-  border-width: 3px;
 }
 .loading-name {
   font-weight: 600;

@@ -6,6 +6,7 @@ import type { FunctionGraph, GraphBlock } from "../../engine/types";
 import { useT } from "../../i18n";
 import { keyOf } from "../../keys";
 import { hex, useStore } from "../../store";
+import { Empty } from "../../stitch/Empty";
 import { labelHints } from "./labelHints";
 import { InstructionText, rawTarget } from "./Listing";
 
@@ -254,19 +255,17 @@ export function GraphView() {
     }
   };
 
-  if (!info.disassembly_supported) return <div className="empty">{t("view.graph.unsupported")}</div>;
+  if (!info.disassembly_supported) return <Empty>{t("view.graph.unsupported")}</Empty>;
   if (state === "none")
     return (
-      <div className="empty">
-        <div>
-          <p>{t("view.noFunction")}</p>
-          <button className="btn sm" onClick={() => st().set("centerTab", "disasm")}>
-            <Code2 size={13} /> {t("view.openListing")}
-          </button>
-        </div>
-      </div>
+      <Empty>
+        <p>{t("view.noFunction")}</p>
+        <button className="btn sm" onClick={() => st().set("centerTab", "disasm")}>
+          <Code2 size={13} /> {t("view.openListing")}
+        </button>
+      </Empty>
     );
-  if (state === "big") return <div className="empty">{t("view.graph.tooBig", { count: MAX_BLOCKS })}</div>;
+  if (state === "big") return <Empty>{t("view.graph.tooBig", { count: MAX_BLOCKS })}</Empty>;
 
   return (
     <div

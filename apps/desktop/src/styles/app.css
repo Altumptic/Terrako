@@ -868,6 +868,10 @@ textarea {
 .stitch-band {
   display: block;
 }
+.stitch-motif {
+  display: block;
+  margin: 0 auto 12px;
+}
 .stitch-cloth {
   fill: var(--stitch-cloth);
 }
@@ -881,6 +885,36 @@ textarea {
 }
 .stitch-two {
   stroke: var(--stitch-two);
+}
+/* A square that sews itself from the middle: each ring of stitches appears after the one inside it. html[data-motion]
+   (layout.css) and prefers-reduced-motion (below) switch it off. */
+.sewing .sew-ring {
+  animation: sew-in 0.3s steps(3) both;
+}
+.sewing.loop .sew-ring {
+  animation: sew-loop 1.8s linear infinite both;
+}
+@keyframes sew-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sew-loop {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 /* The small square's viewBox is one unit a stitch, not ten. */
 .stitch-dashes .stitch-one,
@@ -919,5 +953,9 @@ textarea {
   *::after {
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
+  }
+  /* A square that sews itself is simply there. */
+  .sewing .sew-ring {
+    animation: none !important;
   }
 }

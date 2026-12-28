@@ -3,6 +3,7 @@ import { ArrowUpRight, Trash2 } from "lucide-react";
 import { getBackend, isDesktop } from "../engine/client";
 import { pickFile } from "../files";
 import { useT, type TFunction } from "../i18n";
+import { StitchDivider } from "../stitch/Divider";
 import { archLabel, formatLabel, useStore } from "../store";
 import { AppIcon } from "./Logo";
 import { SettingsMenu } from "./MenuBar";
@@ -49,6 +50,7 @@ export function Welcome() {
         </span>
         <SettingsMenu only={["file", "help", "settings"]} />
       </header>
+      <StitchDivider kind="star" className="welcome-band" />
 
       <main className="welcome-inner">
         <section className="hero">
@@ -150,6 +152,7 @@ export function Welcome() {
           ))}
         </section>
 
+        <StitchDivider className="foot-band" />
         <footer className="welcome-foot">
           <span>{t("welcome.version", { version: __APP_VERSION__ })}</span>
           <span className="dot" aria-hidden="true" />
