@@ -6,6 +6,14 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 
 ### Added
 - "Inside the file" on the About-the-file tab: the version information the file claims (company, product, version), the rights its manifest asks for, its resources with size, entropy and SHA-256, the signature table, data appended after the program, programs and archives found inside it, the Go modules with versions, and the Microsoft build tools (Rich header). A click on an offset shows the bytes there. The same list is `paranoia parts <file>`, and `--extract <dir>` writes the pieces out under names Terrako makes itself.
+- Two themes in Altumptic's black, white and red: **vyshyvanka** and **vyshyvanka night**.
+- A theme picker with System and six themes, each shown in its own colours, in Preferences; the settings menu lists the same seven. The two high-contrast themes are choices in the picker, which replaces the separate high-contrast switch.
+- Embroidery around the work: bands on the welcome screen, under the header and in About and Preferences, a small square that sews itself while a file loads (still with reduced motion) and a rhomb over empty lists. Never under code.
+- An embroidered signature of every file, from its SHA-256, the same square as [altumptic.com/stitch](https://altumptic.com/stitch) draws: in the fingerprint panel (save it as an SVG picture or copy it as text), beside recent files and for both files of a comparison. It helps tell files apart at a glance; the hash is what proves identity.
+- **Save QR code** in the fingerprint panel: an embroidered QR code, as SVG, that holds `sha256:` and the file's hash. It has no address, so scanning it sends nothing.
+- A local profile (Settings → Profile): an optional nickname and an icon sewn from it, the same square altumptic.com/stitch gives for that word, shown beside the settings button and on the welcome screen. It is not an account and never leaves the computer.
+- A short welcome on the first start: a band and a square sew themselves in once, then you can choose the language, a nickname and a theme, open a file, or skip. A click or a key finishes it at once, it does not move with reduced motion, and Help → Show welcome again brings it back.
+- The dividers beside the list and the right column can be dragged, or focused and moved with the arrow keys; a double click or Home restores the width. The widths, and which panels are shown, are remembered.
 
 ### Fixed
 - The triage no longer marks a program "high" for only writing a registry value, or "evasion" above "info" for only sleeping or changing memory protection: nearly every program does. Services and other stronger signs still count.
@@ -23,6 +31,15 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - Breakpoints set or cleared while the program is running now take effect: on Linux they did not, and on Windows programs loaded at their preferred address they were not planted.
 - On Windows, a program paused with Pause can be continued again; it stayed frozen.
 - Opening a Java `.class` file now says that it is one. It was reported as a broken Mach-O file.
+- A language chosen in the settings menu stays: Preferences no longer puts the old one back with the next change there. The theme and language shown as selected are the same in both places, and the navigation band takes the new colours at once.
+- The window starts in the colours of the theme you last used, not in the colours of an old palette.
+- For Intel HEX, S-record and raw images the fingerprint panel shows the SHA-256 of the file (the one `sha256sum` gives) beside that of the decoded image, and says which size and hashes belong to which. `paranoia info` and the MCP file summary show both too.
+- The sizes of recent files use the decimal separator of the interface language.
+- A breakpoint line in the graph has a lighter tint, so the grey code on it stays readable (4.5:1 or more).
+- Shortcuts work with the Ukrainian keyboard layout: N, X, ;, C, D and the others, and the Ctrl and Alt combinations. They also work with Caps Lock on (Ctrl+B and Ctrl+J did not).
+- Ctrl+P, Ctrl+Y and other combinations no longer also run the single-letter command of the listing, the graph or the pseudocode (Ctrl+P could create a function, Ctrl+Y could open the prototype editor).
+- In the Bytes view, typing the digits 1–6 of a byte no longer switches to another tab, the letters A–F work on the Ukrainian keyboard layout, and Cmd+C on macOS no longer patches the selected byte.
+- F5 in the C view goes back to the code; it did nothing.
 
 ## 0.12.0 — 2026-12-28
 

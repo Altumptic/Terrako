@@ -3,7 +3,8 @@
    Calm earthy system (docs/BRAND.md): window background, ONE lighter work panel, terracotta only for the
    main action and the selection, light terracotta for names, labels and links. All colour is flat.
    Dark is the home theme; the light "Paper/Ivory" theme is the base here and the OS dark preference or
-   html[data-theme] switch it. The two high-contrast themes (html[data-contrast="high"]) follow.
+   html[data-theme] switch it. The two vyshyvanka themes (html[data-palette="vyshyvanka"]) and the two
+   high-contrast themes (html[data-contrast="high"]) follow.
    New token names (--bg-window, --bg-panel, --bg-field, --bg-seg-active, --text-addr, --accent-light,
    --sel, --syn-normal/-target/-operand, --ent-*) are the system; --bg-0..4, --muted, --faint, --line-2
    and the other --syn-* names are legacy aliases that the views still use and that are removed as they
@@ -49,6 +50,9 @@
   --edge-fall: #7a7b70;
   --line-strong: #6f7067;
   --kraft: #8f6040;
+  --stitch-cloth: #f4f0ea;
+  --stitch-one: #0d0e0f;
+  --stitch-two: #c81e2b;
   --veil: #1e1f1d;
   --bg-0: #f8f4e9;
   --bg-1: #e9e0cb;
@@ -114,8 +118,10 @@
   --sp-5: 24px;
   --sp-6: 32px;
   --header-h: 56px;
-  --col-left: 256px;
-  --col-right: 300px;
+  --col-left-set: 256px;
+  --col-right-set: 300px;
+  --col-left: var(--col-left-set);
+  --col-right: var(--col-right-set);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -157,6 +163,9 @@
     --edge-fall: #838780;
     --line-strong: #7e827a;
     --kraft: #d4a27f;
+    --stitch-cloth: #0d0e0f;
+    --stitch-one: #f4f0ea;
+    --stitch-two: #c81e2b;
     --veil: #000000;
     --bg-0: #1d201e;
     --bg-1: #161917;
@@ -222,6 +231,9 @@
   --edge-fall: #838780;
   --line-strong: #7e827a;
   --kraft: #d4a27f;
+  --stitch-cloth: #0d0e0f;
+  --stitch-one: #f4f0ea;
+  --stitch-two: #c81e2b;
   --veil: #000000;
   --bg-0: #1d201e;
   --bg-1: #161917;
@@ -244,6 +256,144 @@
   --syn-comment: #a9aca4;
   --syn-user-comment: #b9a8d8;
   --syn-label: #f0b28a;
+  --syn-string: #e3c88f;
+  color-scheme: dark;
+}
+
+/* Vyshyvanka and vyshyvanka night: the Altumptic black, white and red. Selected with
+   html[data-palette="vyshyvanka"] on top of the light or dark scheme. Red is the action and the selection, so
+   danger is plum (day) or lilac (night) and always comes with its icon or word. These blocks stay before the
+   high-contrast ones, which must win (equal specificity, later rule). */
+:root[data-palette="vyshyvanka"] {
+  --bg-window: #e8e1d4;
+  --bg-panel: #f7f4ee;
+  --bg-field: #efeadf;
+  --bg-seg-active: #fbf9f5;
+  --text: #0d0e0f;
+  --text-2: #383631;
+  --text-addr: #524f49;
+  --accent: #a8121f;
+  --accent-2: #8d0f1a;
+  --accent-ink: #f7f4ee;
+  --accent-light: #76101a;
+  --sel: rgba(168, 18, 31, 0.12);
+  --line: rgba(13, 14, 15, 0.11);
+  --ok: #135e37;
+  --warn: #6e4c00;
+  --danger: #6b1a63;
+  --syn-normal: #0d0e0f;
+  --syn-call: #9c1a25;
+  --syn-target: #76101a;
+  --syn-jump: #6b4a00;
+  --syn-operand: #383631;
+  --syn-addr: #524f49;
+  --ent-low: #135e37;
+  --ent-mid: #8a6a00;
+  --ent-high: #c81e2b;
+  --info: #2c5a8c;
+  --lib: #155d75;
+  --violet: #62458f;
+  --fmt-pe: #2c5a8c;
+  --fmt-elf: #7a4614;
+  --fmt-macho: #62458f;
+  --edge-true: #3d6b14;
+  --edge-false: #c81e2b;
+  --edge-uncond: #2c5a8c;
+  --edge-fall: #77736a;
+  --line-strong: #6d6a62;
+  --kraft: #8f6040;
+  --stitch-cloth: #f7f4ee;
+  --stitch-one: #0d0e0f;
+  --stitch-two: #c81e2b;
+  --veil: #0d0e0f;
+  --bg-0: #f7f4ee;
+  --bg-1: #e8e1d4;
+  --bg-2: #efeadf;
+  --bg-3: #ece6da;
+  --bg-4: #e2dacb;
+  --bg-hover: #ebe5d9;
+  --bg-active: #f1d7d4;
+  --line-2: #d4ccbd;
+  --muted: #383631;
+  --faint: #524f49;
+  --syn-bytes: #524f49;
+  --syn-mnem: #0d0e0f;
+  --syn-ret: #9c1a25;
+  --syn-reg: #383631;
+  --syn-num: #383631;
+  --syn-sym: #76101a;
+  --syn-kw: #0d0e0f;
+  --syn-punct: #524f49;
+  --syn-comment: #383631;
+  --syn-user-comment: #62458f;
+  --syn-label: #76101a;
+  --syn-string: #5c3d00;
+  color-scheme: light;
+}
+
+:root[data-palette="vyshyvanka"][data-theme="dark"] {
+  --bg-window: #0d0e0f;
+  --bg-panel: #151617;
+  --bg-field: #1b1c1d;
+  --bg-seg-active: #28292a;
+  --text: #f4f0ea;
+  --text-2: #b8b1a8;
+  --text-addr: #a09a91;
+  --accent: #ff6b6e;
+  --accent-2: #ff8689;
+  --accent-ink: #0d0e0f;
+  --accent-light: #ffb4ae;
+  --sel: rgba(255, 107, 110, 0.15);
+  --line: rgba(244, 240, 234, 0.09);
+  --ok: #a8cba2;
+  --warn: #e0a95a;
+  --danger: #f6c6ff;
+  --syn-normal: #f4f0ea;
+  --syn-call: #ff8a85;
+  --syn-target: #ffb4ae;
+  --syn-jump: #e3c88f;
+  --syn-operand: #d8d2c8;
+  --syn-addr: #a09a91;
+  --ent-low: #a8cba2;
+  --ent-mid: #e3c88f;
+  --ent-high: #ff6b6e;
+  --info: #81afdc;
+  --lib: #6cc0d6;
+  --violet: #b9a0de;
+  --fmt-pe: #81afdc;
+  --fmt-elf: #e0a95a;
+  --fmt-macho: #b9a0de;
+  --edge-true: #a8cba2;
+  --edge-false: #ff6b6e;
+  --edge-uncond: #81afdc;
+  --edge-fall: #85817a;
+  --line-strong: #807c75;
+  --kraft: #d4a27f;
+  --stitch-cloth: #0d0e0f;
+  --stitch-one: #f4f0ea;
+  --stitch-two: #c81e2b;
+  --veil: #000000;
+  --bg-0: #151617;
+  --bg-1: #0d0e0f;
+  --bg-2: #1b1c1d;
+  --bg-3: #121314;
+  --bg-4: #28292a;
+  --bg-hover: #202123;
+  --bg-active: #3d2224;
+  --line-2: #2c2d2e;
+  --muted: #b8b1a8;
+  --faint: #a09a91;
+  --syn-bytes: #a09a91;
+  --syn-mnem: #f4f0ea;
+  --syn-ret: #ff8a85;
+  --syn-reg: #d8d2c8;
+  --syn-num: #d8d2c8;
+  --syn-sym: #ffb4ae;
+  --syn-kw: #f4f0ea;
+  --syn-punct: #a09a91;
+  --syn-comment: #b8b1a8;
+  --syn-user-comment: #b9a8d8;
+  --syn-label: #ffb4ae;
   --syn-string: #e3c88f;
   color-scheme: dark;
 }
@@ -290,6 +440,9 @@
   --edge-fall: #5a5b52;
   --line-strong: #5a5b52;
   --kraft: #8f6040;
+  --stitch-cloth: #fffdf7;
+  --stitch-one: #141617;
+  --stitch-two: #8a1020;
   --veil: #141617;
   --bg-0: #fffdf7;
   --bg-1: #f4eedd;
@@ -354,6 +507,9 @@
     --edge-fall: #9a978d;
     --line-strong: #9a9d95;
     --kraft: #d4a27f;
+    --stitch-cloth: #0e100f;
+    --stitch-one: #faf6ec;
+    --stitch-two: #ff6b6e;
     --veil: #000000;
     --bg-0: #161917;
     --bg-1: #0e100f;
@@ -418,6 +574,9 @@
   --edge-fall: #9a978d;
   --line-strong: #9a9d95;
   --kraft: #d4a27f;
+  --stitch-cloth: #0e100f;
+  --stitch-one: #faf6ec;
+  --stitch-two: #ff6b6e;
   --veil: #000000;
   --bg-0: #161917;
   --bg-1: #0e100f;
@@ -441,6 +600,68 @@
   --syn-user-comment: #afb4f9;
   --syn-label: #f8c9a8;
   --syn-string: #f2d590;
+}
+
+/* Optional code colour presets from Preferences (when not "theme"). */
+:root[data-code-colours="warm"] {
+  --syn-call: #b84b1e;
+  --syn-kw: #6b3a10;
+  --syn-string: #7a5300;
+  --syn-comment: #5b584f;
+  --syn-num: #8b3e2f;
+}
+:root[data-code-colours="cool"] {
+  --syn-call: #2563eb;
+  --syn-kw: #1e3a8a;
+  --syn-string: #0f766e;
+  --syn-comment: #475569;
+  --syn-num: #4338ca;
+}
+:root[data-code-colours="contrast"] {
+  --syn-call: #b91c1c;
+  --syn-kw: #111827;
+  --syn-string: #047857;
+  --syn-comment: #374151;
+  --syn-num: #1d4ed8;
+}
+
+/* The theme picker's swatches show each theme's own colours, whatever theme is on; contrast.test.mjs keeps
+   them equal to that theme's tokens. */
+[data-swatch="light"] {
+  --sw-window: #e9e0cb;
+  --sw-panel: #f8f4e9;
+  --sw-text: #1e1f1d;
+  --sw-accent: #9f4824;
+}
+[data-swatch="dark"] {
+  --sw-window: #161917;
+  --sw-panel: #1d201e;
+  --sw-text: #ece7dd;
+  --sw-accent: #d9784a;
+}
+[data-swatch="hc-light"] {
+  --sw-window: #f4eedd;
+  --sw-panel: #fffdf7;
+  --sw-text: #141617;
+  --sw-accent: #8f3a20;
+}
+[data-swatch="hc-dark"] {
+  --sw-window: #0e100f;
+  --sw-panel: #161917;
+  --sw-text: #faf6ec;
+  --sw-accent: #f09a7c;
+}
+[data-swatch="vyshyvanka"] {
+  --sw-window: #e8e1d4;
+  --sw-panel: #f7f4ee;
+  --sw-text: #0d0e0f;
+  --sw-accent: #a8121f;
+}
+[data-swatch="vyshyvanka-night"] {
+  --sw-window: #0d0e0f;
+  --sw-panel: #151617;
+  --sw-text: #f4f0ea;
+  --sw-accent: #ff6b6e;
 }
 
 /* High contrast: 3 px focus outline everywhere, and a thicker accent border on focused fields. */
@@ -667,6 +888,75 @@ textarea {
   text-align: center;
 }
 
+/* Embroidery (src/stitch): a cloth and two threads, flat. It is drawn around the work, never under code. */
+.stitch-square,
+.stitch-band {
+  display: block;
+}
+.stitch-motif {
+  display: block;
+  margin: 0 auto 12px;
+}
+.stitch-cloth {
+  fill: var(--stitch-cloth);
+}
+.stitch-one,
+.stitch-two {
+  fill: none;
+  stroke-width: 2.6;
+}
+.stitch-one {
+  stroke: var(--stitch-one);
+}
+.stitch-two {
+  stroke: var(--stitch-two);
+}
+/* A file's signature keeps the brand's cloth in every theme, so that it is the same square everywhere (stitch/svg.ts). */
+.stitch-brand {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+  --stitch-cloth: #0d0e0f;
+  --stitch-one: #f4f0ea;
+  --stitch-two: #c81e2b;
+}
+
+/* A square that sews itself from the middle: each ring of stitches appears after the one inside it. html[data-motion]
+   (layout.css) and prefers-reduced-motion (below) switch it off. */
+.sewing .sew-ring {
+  animation: sew-in 0.3s steps(3) both;
+}
+.sewing.loop .sew-ring {
+  animation: sew-loop 1.8s linear infinite both;
+}
+@keyframes sew-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sew-loop {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+/* The small square's viewBox is one unit a stitch, not ten. */
+.stitch-dashes .stitch-one,
+.stitch-dashes .stitch-two {
+  stroke-width: 0.86;
+}
+
 .spinner {
   width: 16px;
   height: 16px;
@@ -698,5 +988,9 @@ textarea {
   *::after {
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
+  }
+  /* A square that sews itself is simply there. */
+  .sewing .sew-ring {
+    animation: none !important;
   }
 }

@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useT } from "../../i18n";
+import { keyOf } from "../../keys";
 import { addrWidth, hex, parseAddress, useStore } from "../../store";
 
 const ROW = 26;
@@ -189,9 +190,12 @@ export function HexView() {
           if (e.key === "ArrowUp") return move(-COLS), e.preventDefault();
           if (e.key === "Escape") return setNibble(null);
           // Typing hex digits patches the selected byte (two digits per byte).
-          if (/^[0-9a-fA-F]$/.test(e.key) && !e.ctrlKey && !e.altKey) {
+          const key = keyOf(e);
+          if (/^[0-9a-f]$/.test(key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
-            const d = parseInt(e.key, 16);
+            // The digits 1-6 are also the app's tab shortcuts: here they are part of a byte.
+            e.stopPropagation();
+            const d = parseInt(key, 16);
             if (nibble == null) setNibble(d);
             else {
               const b = (nibble << 4) | d;

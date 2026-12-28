@@ -72,6 +72,17 @@ export function hasParts(p: {
   );
 }
 
+/* ---------------------------------------------------------------- fingerprint */
+
+/**
+ * The file's own SHA-256 and size when the engine analysed something else: Intel HEX, S-record and raw images
+ * are decoded first, and `hashes` and `file_size` then describe that image. Null when they describe the file.
+ */
+export function decodedFrom(info: Pick<BinaryInfo, "hashes" | "source_sha256" | "source_size">): { sha256: string; size: number } | null {
+  const { source_sha256: sha256, source_size: size, hashes } = info;
+  return sha256 && size != null && sha256 !== hashes.sha256 ? { sha256, size } : null;
+}
+
 /* ---------------------------------------------------------------- functions */
 
 /** Automatic names given by the engine to functions nobody named (same rule as explain.ts; this file must stay import-free). */

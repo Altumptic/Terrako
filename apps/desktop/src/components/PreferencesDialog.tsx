@@ -1,18 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 
-import { CODE_SIZES, DEFAULTS, effectiveHighContrast, readPrefs, SCALES, savePrefs, type DefaultTabPref, type Prefs, type PseudoModePref } from "../prefs";
+import { useAppearance } from "../appearance";
+import { CODE_COLOUR_PRESETS, CODE_SIZES, DEFAULTS, SCALES, deleteProfile, readProfiles, saveProfile, type DefaultTabPref, type PrefProfile, type PseudoModePref } from "../prefs";
 import { DEFAULT_ANALYSIS, MIN_STRING_LENGTHS, readAnalysisOptions, saveAnalysisOptions, type AnalysisOptions } from "../analysisOptions";
 import { desktop } from "../engine/client";
 import { fmtAddr, useStore } from "../store";
-import { useTheme, type ThemePref } from "../theme";
+import { StitchDivider } from "../stitch/Divider";
 import { LANGS, useT, type Key } from "../i18n";
+import { ThemePicker } from "./ThemePicker";
 import { useModal } from "./useModal";
-
-const THEMES: { id: ThemePref; label: Key }[] = [
-  { id: "system", label: "dlg.prefs.theme.system" },
-  { id: "light", label: "dlg.prefs.theme.light" },
-  { id: "dark", label: "dlg.prefs.theme.dark" },
-];
 
 const START_TABS: { id: DefaultTabPref; label: Key }[] = [
   { id: "overview", label: "tab.about" },
@@ -26,16 +22,18 @@ const PSEUDO_MODES: { id: PseudoModePref; label: string }[] = [
   { id: "ssa", label: "SSA" },
 ];
 
-/** Preferences: language, theme, high contrast, interface size, reduced motion and analysis options. Kept on this machine only. */
+/** Preferences: language, theme (with high contrast), interface size, reduced motion and analysis options. Kept on this machine only. */
 export function PreferencesDialog() {
   const t = useT();
   const open = useStore((s) => s.prefsOpen);
   const info = useStore((s) => s.info);
   const noreturn = useStore((s) => s.annotations.noreturn_functions) ?? [];
-  const [theme, setTheme] = useTheme();
-  const [prefs, setPrefs] = useState<Prefs>(readPrefs);
+  const prefs = useAppearance((s) => s.prefs);
+  const change = useAppearance((s) => s.setPrefs);
   const ref = useRef<HTMLDivElement>(null);
   const [analysis, setAnalysis] = useState<AnalysisOptions>(readAnalysisOptions);
+  const [profiles, setProfiles] = useState<PrefProfile[]>(readProfiles);
+  const [profileName, setProfileName] = useState("");
   useModal(ref, open);
 
   useEffect(() => {
@@ -59,10 +57,6 @@ export function PreferencesDialog() {
     setAnalysis(o);
     saveAnalysisOptions(o);
   };
-  const change = (p: Prefs) => {
-    setPrefs(p);
-    savePrefs(p);
-  };
   /** Closes this dialog first: only one dialog is open at a time. */
   const openInstead = (dialog: "aiSettingsOpen" | "agentConnectOpen" | "ledgerOpen") => {
     close();
@@ -74,34 +68,29 @@ export function PreferencesDialog() {
         <h2 className="modal-title" id="prefs-title">
           {t("dlg.prefs.title")}
         </h2>
+        <StitchDivider className="dialog-band" />
         <h3 className="pref-section">{t("dlg.prefs.look")}</h3>
         <div className="pref-row">
           <label id="pref-lang">{t("pref.language")}</label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-lang">
             {LANGS.map((l) => (
-              <button key={l} role="radio" aria-checked={prefs.lang === l} lang={l} className={`pref-seg-btn${prefs.lang === l ? " on" : ""}`} onClick={() => change({ ...prefs, lang: l })}>
+              <button key={l} role="radio" aria-checked={prefs.lang === l} lang={l} className={`pref-seg-btn${prefs.lang === l ? " on" : ""}`} onClick={() => change({ lang: l })}>
                 {t(l === "uk" ? "lang.uk" : "lang.en")}
               </button>
             ))}
           </div>
         </div>
-        <div className="pref-row">
+        <div className="pref-row pref-themes">
           <label id="pref-theme">
             {t("dlg.prefs.theme")} <span className="tech">{t("dlg.prefs.theme.tech")}</span>
           </label>
-          <div className="pref-seg" role="radiogroup" aria-labelledby="pref-theme">
-            {THEMES.map((th) => (
-              <button key={th.id} role="radio" aria-checked={theme === th.id} className={`pref-seg-btn${theme === th.id ? " on" : ""}`} onClick={() => setTheme(th.id)}>
-                {t(th.label)}
-              </button>
-            ))}
-          </div>
+          <ThemePicker labelledBy="pref-theme" />
         </div>
         <div className="pref-row">
           <label id="pref-size">{t("dlg.prefs.size")}</label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-size">
             {SCALES.map((s) => (
-              <button key={s} role="radio" aria-checked={prefs.scale === s} className={`pref-seg-btn${prefs.scale === s ? " on" : ""}`} onClick={() => change({ ...prefs, scale: s })}>
+              <button key={s} role="radio" aria-checked={prefs.scale === s} className={`pref-seg-btn${prefs.scale === s ? " on" : ""}`} onClick={() => change({ scale: s })}>
                 {Math.round(s * 100)}%
               </button>
             ))}
@@ -113,29 +102,23 @@ export function PreferencesDialog() {
           </label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-code">
             {CODE_SIZES.map((s) => (
-              <button key={s} role="radio" aria-checked={prefs.codeSize === s} className={`pref-seg-btn${prefs.codeSize === s ? " on" : ""}`} onClick={() => change({ ...prefs, codeSize: s })}>
+              <button key={s} role="radio" aria-checked={prefs.codeSize === s} className={`pref-seg-btn${prefs.codeSize === s ? " on" : ""}`} onClick={() => change({ codeSize: s })}>
                 {s}
               </button>
             ))}
           </div>
         </div>
         <div className="pref-row">
-          <label htmlFor="pref-contrast">
-            {t("dlg.prefs.contrast")} <span className="tech">{t("dlg.prefs.contrast.tech")}</span>
-          </label>
-          <input id="pref-contrast" type="checkbox" checked={effectiveHighContrast(prefs)} onChange={(e) => change({ ...prefs, highContrast: e.target.checked })} />
-        </div>
-        <div className="pref-row">
           <label htmlFor="pref-motion">
             {t("dlg.prefs.motion")} <span className="tech">{t("dlg.prefs.motion.tech")}</span>
           </label>
-          <input id="pref-motion" type="checkbox" checked={prefs.reduceMotion} onChange={(e) => change({ ...prefs, reduceMotion: e.target.checked })} />
+          <input id="pref-motion" type="checkbox" checked={prefs.reduceMotion} onChange={(e) => change({ reduceMotion: e.target.checked })} />
         </div>
         <div className="pref-row">
           <label id="pref-start">{t("dlg.prefs.startTab")}</label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-start">
             {START_TABS.map((m) => (
-              <button key={m.id} role="radio" aria-checked={prefs.defaultTab === m.id} className={`pref-seg-btn${prefs.defaultTab === m.id ? " on" : ""}`} onClick={() => change({ ...prefs, defaultTab: m.id })}>
+              <button key={m.id} role="radio" aria-checked={prefs.defaultTab === m.id} className={`pref-seg-btn${prefs.defaultTab === m.id ? " on" : ""}`} onClick={() => change({ defaultTab: m.id })}>
                 {t(m.label)}
               </button>
             ))}
@@ -145,7 +128,7 @@ export function PreferencesDialog() {
           <label id="pref-pseudo">{t("dlg.prefs.pseudoMode")}</label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-pseudo">
             {PSEUDO_MODES.map((m) => (
-              <button key={m.id} role="radio" aria-checked={prefs.defaultPseudoMode === m.id} className={`pref-seg-btn${prefs.defaultPseudoMode === m.id ? " on" : ""}`} onClick={() => change({ ...prefs, defaultPseudoMode: m.id })}>
+              <button key={m.id} role="radio" aria-checked={prefs.defaultPseudoMode === m.id} className={`pref-seg-btn${prefs.defaultPseudoMode === m.id ? " on" : ""}`} onClick={() => change({ defaultPseudoMode: m.id })}>
                 {m.label}
               </button>
             ))}
@@ -153,8 +136,52 @@ export function PreferencesDialog() {
         </div>
         <div className="pref-row">
           <label htmlFor="pref-bytes">{t("dlg.prefs.showBytes")}</label>
-          <input id="pref-bytes" type="checkbox" checked={prefs.showBytesDefault} onChange={(e) => change({ ...prefs, showBytesDefault: e.target.checked })} />
+          <input id="pref-bytes" type="checkbox" checked={prefs.showBytesDefault} onChange={(e) => change({ showBytesDefault: e.target.checked })} />
         </div>
+        <div className="pref-row">
+          <label id="pref-colours">{t("dlg.prefs.codeColours")}</label>
+          <div className="pref-seg" role="radiogroup" aria-labelledby="pref-colours">
+            {CODE_COLOUR_PRESETS.map((c) => (
+              <button key={c} role="radio" aria-checked={prefs.codeColours === c} className={`pref-seg-btn${prefs.codeColours === c ? " on" : ""}`} onClick={() => change({ codeColours: c })}>
+                {t(`dlg.prefs.codeColours.${c}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="pref-row">
+          <label htmlFor="pref-profile-name">{t("dlg.prefs.profiles")}</label>
+          <div className="pref-buttons">
+            <input
+              id="pref-profile-name"
+              className="input sm"
+              placeholder={t("dlg.prefs.profilePlaceholder")}
+              value={profileName}
+              onChange={(e) => setProfileName(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn sm"
+              disabled={!profileName.trim()}
+              onClick={() => {
+                setProfiles(saveProfile(profileName, prefs));
+                setProfileName("");
+              }}
+            >
+              {t("dlg.prefs.profileSave")}
+            </button>
+            {profiles.map((pr) => (
+              <span key={pr.name} className="pref-buttons">
+                <button type="button" className="btn sm" onClick={() => change(pr.prefs)}>
+                  {pr.name}
+                </button>
+                <button type="button" className="btn sm" aria-label={t("dlg.prefs.profileDelete")} onClick={() => setProfiles(deleteProfile(pr.name))}>
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+        <StitchDivider className="dialog-band" />
         <h3 className="pref-section">{t("dlg.prefs.analysis")}</h3>
         <div className="pref-row">
           <label htmlFor="pref-gapScan">{t("dlg.prefs.gapScan")}</label>
@@ -200,6 +227,7 @@ export function PreferencesDialog() {
         )}
         {desktop && (
           <>
+            <StitchDivider className="dialog-band" />
             <h3 className="pref-section">{t("dlg.prefs.agents")}</h3>
             <div className="pref-buttons">
               <button type="button" className="btn sm" onClick={() => openInstead("aiSettingsOpen")}>

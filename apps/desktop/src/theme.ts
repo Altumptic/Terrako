@@ -1,30 +1,34 @@
-import { useEffect, useState } from "react";
-
 import { desktop } from "./engine/client";
 
-export type ThemePref = "system" | "light" | "dark";
+export type ThemePref = "system" | "light" | "dark" | "vyshyvanka" | "vyshyvanka-night";
 const KEY = "paranoia.theme";
+const SAVED: readonly ThemePref[] = ["light", "dark", "vyshyvanka", "vyshyvanka-night"];
 
-function read(): ThemePref {
+export function readThemePref(): ThemePref {
   try {
-    const v = localStorage.getItem(KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    const v = localStorage.getItem(KEY) as ThemePref;
+    return SAVED.includes(v) ? v : "system";
   } catch {
     return "system";
   }
 }
 
-const media = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+export const themeMedia = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
+/** The light or dark scheme a choice stands on. */
 export function resolved(pref: ThemePref): "light" | "dark" {
-  return pref === "system" ? (media?.matches ? "dark" : "light") : pref;
+  if (pref === "system") return themeMedia?.matches ? "dark" : "light";
+  return pref === "dark" || pref === "vyshyvanka-night" ? "dark" : "light";
 }
 
 /** Applies the theme to <html> and keeps the native title bar in sync. */
 export function applyTheme(pref: ThemePref) {
   const root = document.documentElement;
   if (pref === "system") root.removeAttribute("data-theme");
-  else root.setAttribute("data-theme", pref);
+  else root.setAttribute("data-theme", resolved(pref));
+  // The vyshyvanka themes are a palette over the light or dark scheme.
+  if (pref.startsWith("vyshyvanka")) root.setAttribute("data-palette", "vyshyvanka");
+  else root.removeAttribute("data-palette");
   syncTitleBar();
 }
 
@@ -34,29 +38,12 @@ export function syncTitleBar() {
   desktop?.setTitleBar(css.getPropertyValue("--bg-window").trim(), css.getPropertyValue("--text-2").trim());
 }
 
-export function initTheme() {
-  applyTheme(read());
-  media?.addEventListener("change", () => read() === "system" && applyTheme("system"));
-}
-
-export function useTheme(): [ThemePref, (p: ThemePref) => void, "light" | "dark"] {
-  const [pref, setPref] = useState<ThemePref>(read);
-  const [, force] = useState(0);
-  useEffect(() => {
-    const on = () => force((n) => n + 1);
-    media?.addEventListener("change", on);
-    return () => media?.removeEventListener("change", on);
-  }, []);
-  const set = (p: ThemePref) => {
-    try {
-      localStorage.setItem(KEY, p);
-    } catch {
-      /* storage unavailable */
-    }
-    setPref(p);
-    applyTheme(p);
-  };
-  return [pref, set, resolved(pref)];
+export function saveThemePref(pref: ThemePref) {
+  try {
+    localStorage.setItem(KEY, pref);
+  } catch {
+    /* storage unavailable: the choice lasts until the window closes */
+  }
 }
 
 /** Reads a CSS custom property (for canvas drawing). */

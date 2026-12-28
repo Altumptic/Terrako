@@ -164,6 +164,84 @@
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
+/* The theme picker: a card per theme, each drawn in its own colours. */
+.pref-row.pref-themes {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-2);
+}
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--bg-field);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+.theme-card:hover {
+  color: var(--text);
+}
+.theme-card.on {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+  color: var(--text);
+  font-weight: 600;
+}
+/* The ring of the chosen card is an outline too, so focus has its own: outside the card, with a gap. */
+.theme-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.theme-swatch {
+  display: flex;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+.sw-half {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 6px;
+  background: var(--sw-window);
+}
+.sw-panel {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--sw-panel);
+}
+.sw-text {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sw-text);
+}
+.sw-accent {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--sw-accent);
+}
+
 /* Search results, cross references: selection is the tinted band */
 .hit {
   display: grid;

@@ -4,6 +4,7 @@ import { CREDITS, DESCRIPTION, LINKS, NAME_NOTE, REPORT_EMAIL, STANDARDS } from 
 import { desktop } from "../engine/client";
 import { useT, type Key } from "../i18n";
 import { useStore } from "../store";
+import { StitchDivider } from "../stitch/Divider";
 import { AppIcon } from "./Logo";
 import { useModal } from "./useModal";
 
@@ -50,6 +51,7 @@ export function AboutDialog() {
           Terrako
         </h2>
         <div className="about-version mono">{t("about.version", { version: __APP_VERSION__ })} · {t("about.early")}</div>
+        <StitchDivider className="dialog-band" />
         <div className="about-tabs" role="tablist" aria-label={t("about.tabs")}>
           {TABS.map((tb) => (
             <button key={tb.id} role="tab" aria-selected={tab === tb.id} className={`about-tab${tab === tb.id ? " on" : ""}`} onClick={() => setTab(tb.id)}>

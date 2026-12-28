@@ -309,6 +309,13 @@ enum MemoryCmd {
     Forget { sha256: String },
 }
 
+/// The file's own SHA-256 and size, when they are not those of the analysed bytes (Intel HEX,
+/// S-record and raw images are decoded first).
+fn decoded_from(i: &paranoia_core::model::BinaryInfo) -> Option<(&str, u64)> {
+    let file = i.source_sha256.as_deref()?;
+    (file != i.hashes.sha256).then_some((file, i.source_size?))
+}
+
 fn open(path: &PathBuf) -> Result<Binary> {
     let mut bin = open_image(path)?;
     if let Some(o) = OPTIONS.get() {
@@ -471,6 +478,10 @@ fn main() -> Result<()> {
             println!("  entropy      {:.3}", i.entropy);
             println!("  sha256       {}", i.hashes.sha256);
             println!("  md5          {}", i.hashes.md5);
+            if let Some((sha256, size)) = decoded_from(i) {
+                println!("  file sha256  {sha256}");
+                println!("  file size    {size} bytes (the size and hashes above are of the decoded image)");
+            }
             if let Some(h) = &i.hashes.imphash {
                 println!("  imphash      {h}");
             }

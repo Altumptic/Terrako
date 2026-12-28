@@ -119,7 +119,7 @@ async function session(theme, lang, steps) {
   try {
     await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
     // As the preferences store them.
-    await ev(`localStorage.setItem("paranoia.theme", "${theme}"); localStorage.setItem("paranoia.prefs", JSON.stringify({ lang: "${lang}" })); location.reload()`);
+    await ev(`localStorage.setItem("paranoia.theme", "${theme}"); localStorage.setItem("paranoia.welcome.seen", "1"); localStorage.setItem("paranoia.prefs", JSON.stringify({ lang: "${lang}" })); location.reload()`);
     await sleep(1500);
     await steps(ui);
     if (app.errors.length) throw new Error(app.errors.join("\\n"));

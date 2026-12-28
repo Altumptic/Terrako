@@ -187,7 +187,15 @@ pub struct BinaryInfo {
     pub entropy: f64,
     /// Entropy of consecutive fixed-size chunks across the whole file (for the overview map).
     pub entropy_map: Vec<f32>,
+    /// Of the bytes analysed. For a firmware or raw image that is the decoded image, not the file
+    /// (see `source_sha256`); this SHA-256 also keys the saved annotations.
     pub hashes: Hashes,
+    /// Firmware and raw images only: the SHA-256 and size of the file as it is on disk, which for
+    /// Intel HEX and S-record differ from `hashes.sha256` and `file_size`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_size: Option<u64>,
     pub sections: Vec<Section>,
     pub imports: Vec<Import>,
     pub exports: Vec<Export>,

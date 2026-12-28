@@ -284,7 +284,8 @@ impl Binary {
     /// Loads firmware or a raw image: a plain `.bin` placed at `opts.base`, or an Intel HEX or
     /// S-record file (which carries its own addresses). The architecture comes from `opts`;
     /// see [`firmware::guess`] for a way to suggest it and the base. The hashes and the bytes
-    /// the analysis sees are those of the decoded image.
+    /// the analysis sees are those of the decoded image; `source_sha256` and `source_size` are
+    /// the file's own.
     pub fn load_raw(file_name: &str, bytes: Vec<u8>, opts: &firmware::RawOptions) -> Result<Self, Error> {
         let raw = |e: String| Error::Malformed("raw image", e);
         let (kind, segments, entry) = match firmware::decode(&bytes) {
@@ -297,6 +298,8 @@ impl Binary {
         let built = firmware::build(kind, segments, entry, opts).map_err(raw)?;
         let cortex_m = built.loaded.kind.contains("Cortex-M");
         let mut bin = Self::from_loaded(file_name, built.data, Format::Raw, built.loaded)?;
+        bin.info.source_sha256 = Some(metrics::hashes(&bytes).sha256);
+        bin.info.source_size = Some(bytes.len() as u64);
         if cortex_m {
             bin.add_cortex_m_system();
         }
@@ -343,6 +346,8 @@ impl Binary {
             entropy: metrics::entropy(&bytes),
             entropy_map: metrics::entropy_map(&bytes, 512),
             hashes,
+            source_sha256: None,
+            source_size: None,
             sections,
             imports: loaded.imports,
             exports: loaded.exports,

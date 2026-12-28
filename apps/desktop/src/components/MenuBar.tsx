@@ -2,13 +2,13 @@ import { Check, ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-reac
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { LINKS } from "../about";
+import { selectedCard, THEME_CARD_IDS, useAppearance, type ThemeCard } from "../appearance";
 import { desktop } from "../engine/client";
 import { debug } from "../debug";
 import { useT, type Key, type TFunction } from "../i18n";
 import { pickFile } from "../files";
-import { readPrefs, savePrefs } from "../prefs";
 import { useStore, type CenterTab } from "../store";
-import { useTheme, type ThemePref } from "../theme";
+import { useIntro } from "../welcomeIntro";
 
 /** Opens a project page: the desktop app hands allow-listed https links to the system browser. */
 function openLink(url: string): void {
@@ -38,6 +38,16 @@ export interface MenuGroup {
 
 const sep: MenuItem = { sep: true };
 
+const THEME_ITEMS: Record<ThemeCard, Key> = {
+  system: "m.themeSystem",
+  light: "m.themeLight",
+  dark: "m.themeDark",
+  "hc-light": "m.themeHcLight",
+  "hc-dark": "m.themeHcDark",
+  vyshyvanka: "m.themeVyshyvanka",
+  "vyshyvanka-night": "m.themeVyshyvankaNight",
+};
+
 const TAB_KEY: Record<CenterTab, Key> = {
   overview: "tab.about",
   disasm: "tab.code",
@@ -65,10 +75,13 @@ export function useMenus(): MenuGroup[] {
   const plugins = useStore((s) => s.plugins);
   const history = useStore((s) => s.history);
   const historyIndex = useStore((s) => s.historyIndex);
-  const [theme, setTheme] = useTheme();
+  const theme = useAppearance((s) => selectedCard(s.themePref, s.prefs));
+  const pickTheme = useAppearance((s) => s.pickTheme);
+  const lang = useAppearance((s) => s.prefs.lang);
+  const setPrefs = useAppearance((s) => s.setPrefs);
   const st = useStore.getState;
 
-  return useMemo(() => buildMenus(t), [t, session, cursor, undoDepth, patches, sidebarOpen, sidebarTab, inspectorOpen, consoleOpen, debugOpen, showBytes, centerTab, dbg, plugins, history, historyIndex, theme]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => buildMenus(t), [t, session, cursor, undoDepth, patches, sidebarOpen, sidebarTab, inspectorOpen, consoleOpen, debugOpen, showBytes, centerTab, dbg, plugins, history, historyIndex, theme, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function buildMenus(t: TFunction): MenuGroup[] {
     const noFile = !session;
@@ -83,8 +96,8 @@ export function useMenus(): MenuGroup[] {
       st().set("dialog", { kind: "rename", va, initial: (a.function != null ? a.function_name : a.name) ?? "" });
     };
     const tab = (id: CenterTab, key: string): MenuItem => ({ label: t(TAB_KEY[id]), keys: key, checked: centerTab === id, disabled: noFile, run: () => st().set("centerTab", id) });
-    const themeItem = (id: ThemePref, label: string): MenuItem => ({ label, checked: theme === id, run: () => setTheme(id) });
-    const langItem = (l: "uk" | "en", label: string): MenuItem => ({ label, checked: readPrefs().lang === l, run: () => savePrefs({ ...readPrefs(), lang: l }) });
+    const themeItem = (id: ThemeCard): MenuItem => ({ label: t(THEME_ITEMS[id]), checked: theme === id, run: () => pickTheme(id) });
+    const langItem = (l: "uk" | "en", label: string): MenuItem => ({ label, checked: lang === l, run: () => setPrefs({ lang: l }) });
     const panel = (id: "names" | "exports" | "symbols" | "classes" | "types" | "bookmarks" | "sections", label: string): MenuItem => ({
       label,
       checked: sidebarOpen && sidebarTab === id,
@@ -273,6 +286,8 @@ export function useMenus(): MenuGroup[] {
         label: t("menu.help"),
         items: [
           { label: t("m.shortcuts"), run: () => st().set("shortcutsOpen", true) },
+          { label: t("m.learn"), run: () => st().set("learnOpen", true) },
+          { label: t("m.welcomeAgain"), disabled: !noFile, run: () => useIntro.getState().replay() },
           { label: t("m.docs"), run: () => openLink(LINKS.docs) },
           { label: t("m.standards"), run: () => openLink(LINKS.standards) },
           { label: t("m.reportVuln"), run: () => openLink(LINKS.security) },
@@ -288,13 +303,12 @@ export function useMenus(): MenuGroup[] {
         label: t("menu.settings"),
         items: [
           { label: t("m.prefs"), run: () => st().set("prefsOpen", true) },
+          { label: t("m.profile"), run: () => st().set("profileOpen", true) },
           sep,
           langItem("uk", t("lang.uk")),
           langItem("en", t("lang.en")),
           sep,
-          themeItem("system", t("m.themeSystem")),
-          themeItem("light", t("m.themeLight")),
-          themeItem("dark", t("m.themeDark")),
+          ...THEME_CARD_IDS.map(themeItem),
         ],
       },
     ];

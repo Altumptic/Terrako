@@ -3,6 +3,7 @@ import { useRef } from "react";
 
 import { useT, type Key } from "../i18n";
 import { withKeys } from "../shortcuts";
+import { StitchDivider } from "../stitch/Divider";
 import { archLabel, fmtAddr, formatLabel, useStore, type CenterTab } from "../store";
 import { useFacts, type Facts } from "../useFacts";
 import { Console } from "./Console";
@@ -11,8 +12,10 @@ import { Inspector } from "./Inspector";
 import { AppIcon } from "./Logo";
 import { SettingsMenu } from "./MenuBar";
 import { NavBand } from "./NavBand";
+import { ProfileBadge } from "./ProfileBadge";
 import { useAboutSentence } from "./overview/AboutHeading";
 import { Sidebar } from "./Sidebar";
+import { Splitter } from "./Splitter";
 import { CallsView } from "./views/CallsView";
 import { DisassemblyView } from "./views/DisassemblyView";
 import { GraphView } from "./views/GraphView";
@@ -36,9 +39,13 @@ export function Workspace() {
   return (
     <div className="workspace">
       <Header facts={facts} />
+      <StitchDivider className="topbar-band" />
       <div className={`shell ${sidebarOpen ? "" : "no-side"} ${inspectorOpen ? "" : "no-insp"}`}>
         {sidebarOpen && <Sidebar />}
+        {/* The dividers are placed over the gaps (layout.css); here they sit between their panels, for Tab's sake. */}
+        {sidebarOpen && <Splitter side="left" />}
         <Stage facts={facts} />
+        {inspectorOpen && <Splitter side="right" />}
         {inspectorOpen && <Inspector facts={facts} />}
       </div>
       <DebugPanel />
@@ -116,6 +123,7 @@ function Header({ facts }: { facts: Facts }) {
           <span className="search-text">{t("header.search.placeholder")}</span>
           <span className="kbd">{t("header.search.hint")}</span>
         </button>
+        <ProfileBadge />
         <SettingsMenu />
       </div>
     </header>

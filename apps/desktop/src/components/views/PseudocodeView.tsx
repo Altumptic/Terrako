@@ -3,8 +3,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Pseudocode, Token } from "../../engine/types";
 import { useT } from "../../i18n";
+import { keyOf } from "../../keys";
 import { readPrefs } from "../../prefs";
 import { useStore } from "../../store";
+import { Empty } from "../../stitch/Empty";
 
 const CLASS: Record<Token["k"], string> = {
   text: "t-text",
@@ -94,14 +96,12 @@ export function PseudocodeView() {
 
   if (state === "none")
     return (
-      <div className="empty">
-        <div>
-          <p>{t("view.noFunction")}</p>
-          <button className="btn sm" onClick={() => st().set("centerTab", "disasm")}>
-            <Code2 size={13} /> {t("view.openListing")}
-          </button>
-        </div>
-      </div>
+      <Empty>
+        <p>{t("view.noFunction")}</p>
+        <button className="btn sm" onClick={() => st().set("centerTab", "disasm")}>
+          <Code2 size={13} /> {t("view.openListing")}
+        </button>
+      </Empty>
     );
   if (!code)
     return (
@@ -173,27 +173,32 @@ export function PseudocodeView() {
         </button>
       </div>
       {code.note && code.lines.length === 0 ? (
-        <div className="empty">{code.note}</div>
+        <Empty>{code.note}</Empty>
       ) : (
         <div
           ref={box}
           className="pseudo mono selectable"
           tabIndex={0}
           onKeyDown={(e) => {
-            if (e.key === "Tab" || e.key === "F5") {
+            const key = keyOf(e);
+            // Ctrl+Y is redo, not the prototype.
+            if ((e.ctrlKey || e.metaKey) && /^[a-z]$/.test(key)) return;
+            if (key === "Tab" || key === "F5") {
               e.preventDefault();
+              // The app's own F5 would switch straight back to this view.
+              e.stopPropagation();
               st().set("centerTab", "disasm");
-            } else if ((e.key === "n" || e.key === "N") && mode !== "ssa" && highlight && isVar(highlight)) {
+            } else if (key === "n" && mode !== "ssa" && highlight && isVar(highlight)) {
               // A variable is selected: rename it; otherwise N renames the function.
               e.preventDefault();
               renameVar(highlight);
-            } else if (e.key === "n" || e.key === "N") {
+            } else if (key === "n") {
               e.preventDefault();
               st().set("dialog", { kind: "rename", va: code.address, initial: code.name });
-            } else if ((e.key === "y" || e.key === "Y") && highlight && isVar(highlight)) {
+            } else if (key === "y" && highlight && isVar(highlight)) {
               e.preventDefault();
               typeVar(highlight);
-            } else if (e.key === "y" || e.key === "Y") {
+            } else if (key === "y") {
               // No variable selected: Y sets the prototype of the function.
               e.preventDefault();
               void st().editPrototype(code.address);

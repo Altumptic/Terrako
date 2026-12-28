@@ -8,6 +8,7 @@ import { memory, type DiffReport } from "./engine/memory";
 import { pickFile } from "./files";
 import { withAnswer } from "./annotate";
 import { getLang, t } from "./i18n";
+import { readLayout, saveLayout } from "./layout";
 import { triageText } from "./triageReport";
 import { runScript } from "./scripting";
 import type { AnalysisStats, Annotations, BinaryInfo, FunctionSummary, InsnPatch, Instruction, SearchKind, TriageReport } from "./engine/types";
@@ -54,7 +55,9 @@ interface State {
   menuOpen: boolean;
   aboutOpen: boolean;
   prefsOpen: boolean;
+  profileOpen: boolean;
   shortcutsOpen: boolean;
+  learnOpen: boolean;
   /** Help → Check for updates (desktop app only). */
   updateOpen: boolean;
   aiSettingsOpen: boolean;
@@ -65,7 +68,7 @@ interface State {
   /** Analysis → Function memory dialog. */
   memoryOpen: boolean;
   /** Analysis → Compare with another file: the second file and the match report. */
-  compare: null | { other: Session; name: string; report: DiffReport };
+  compare: null | { other: Session; name: string; sha256: string; report: DiffReport };
   assistant: null | {
     title: string;
     /** The first question as the model got it (English), for follow-ups. */
@@ -210,8 +213,8 @@ export const useStore = create<State>((set, get) => ({
   historyIndex: -1,
   sidebarTab: "functions",
   centerTab: "overview",
-  sidebarOpen: true,
-  inspectorOpen: true,
+  sidebarOpen: readLayout().sidebarOpen,
+  inspectorOpen: readLayout().inspectorOpen,
   paletteOpen: false,
   showBytes: false,
   revision: 0,
@@ -222,7 +225,9 @@ export const useStore = create<State>((set, get) => ({
   menuOpen: false,
   aboutOpen: false,
   prefsOpen: false,
+  profileOpen: false,
   shortcutsOpen: false,
+  learnOpen: false,
   updateOpen: false,
   aiSettingsOpen: false,
   agentConnectOpen: false,
@@ -301,6 +306,8 @@ export const useStore = create<State>((set, get) => ({
         name: info.file_name,
         path,
         sha256: info.hashes.sha256,
+        // A HEX, S-record or raw image: the signature is of the file, the entry is keyed by the decoded image.
+        ...(info.source_sha256 && info.source_sha256 !== info.hashes.sha256 ? { fileSha256: info.source_sha256 } : {}),
         format: info.format,
         arch: info.arch,
         size: info.file_size,
@@ -657,7 +664,7 @@ export const useStore = create<State>((set, get) => ({
       set({ loading: { name, phase: t("loading.matching") } });
       const report = await memory.diff(session, other);
       await get().closeCompare();
-      set({ loading: null, compare: { other, name: info.file_name, report } });
+      set({ loading: null, compare: { other, name: info.file_name, sha256: info.source_sha256 ?? info.hashes.sha256, report } });
     } catch (e) {
       set({ loading: null });
       other?.close().catch(() => {});
@@ -1083,6 +1090,11 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 
+// Which side panels are shown is remembered, however they were switched.
+useStore.subscribe((s, previous) => {
+  if (s.sidebarOpen !== previous.sidebarOpen || s.inspectorOpen !== previous.inspectorOpen) saveLayout({ sidebarOpen: s.sidebarOpen, inspectorOpen: s.inspectorOpen });
+});
+
 function isCode(info: BinaryInfo | null, va: number): boolean {
   if (!info) return true;
   const s = info.sections.filter((s) => s.vaddr && va >= s.vaddr && va < s.vaddr + Math.max(s.vsize, 1));
@@ -1120,7 +1132,7 @@ function download(name: string, blob: Blob) {
 /** A line break, written without an escape sequence. */
 const LF = String.fromCharCode(10);
 
-async function saveText(name: string, text: string, filters: { name: string; extensions: string[] }[]) {
+export async function saveText(name: string, text: string, filters: { name: string; extensions: string[] }[]) {
   const { desktop } = await import("./engine/client");
   if (desktop) {
     const path = await desktop.saveDialog(name, filters);

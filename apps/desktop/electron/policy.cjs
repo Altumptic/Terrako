@@ -62,6 +62,30 @@ function titleBarOverlaySupported(platform) {
   return platform === "win32" || platform === "linux";
 }
 
+/** The window and title-bar colours before any theme was applied: --bg-window and --text-2 of the light and dark themes. */
+const WINDOW_COLORS = Object.freeze({
+  light: Object.freeze({ color: "#e9e0cb", symbolColor: "#3d403b" }),
+  dark: Object.freeze({ color: "#161917", symbolColor: "#a9aca4" }),
+});
+
+/** The window colours the page may set: two #rrggbb strings. Returns the cleaned pair, or null when anything is off. */
+function windowColors(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const hex = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+  if (!hex(value.color) || !hex(value.symbolColor)) return null;
+  return { color: value.color, symbolColor: value.symbolColor };
+}
+
+/** The saved window colours (window-colors.json). The file is read back as untrusted: small, JSON, two colours, else null. */
+function parseWindowColors(text) {
+  if (typeof text !== "string" || text.length > 200) return null;
+  try {
+    return windowColors(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
 /** CPU names the engine accepts for a header-less image (paranoia_core::firmware::parse_arch). */
 const RAW_ARCHES = new Set(["x86", "x86-64", "arm", "thumb", "arm64", "mips", "mips64", "ppc", "ppc64", "riscv32", "riscv64"]);
 
@@ -125,4 +149,4 @@ function debugDetail(file, cmdline) {
   );
 }
 
-module.exports = { appUrl, isAppPage, externalAllowed, storeMethodAllowed, memoryMethodAllowed, recentAddAllowed, titleBarOverlaySupported, debugDetail, rawOptions, RAW_ARCHES, gdbTarget, gdbDetail };
+module.exports = { appUrl, isAppPage, externalAllowed, storeMethodAllowed, memoryMethodAllowed, recentAddAllowed, titleBarOverlaySupported, debugDetail, rawOptions, RAW_ARCHES, gdbTarget, gdbDetail, WINDOW_COLORS, windowColors, parseWindowColors };

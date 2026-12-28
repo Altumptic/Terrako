@@ -5,7 +5,9 @@ import { EditDialog } from "./components/EditDialog";
 import { SearchDialog } from "./components/SearchDialog";
 import { AboutDialog } from "./components/AboutDialog";
 import { PreferencesDialog } from "./components/PreferencesDialog";
+import { ProfileDialog } from "./components/ProfileDialog";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
+import { LearnDialog } from "./components/LearnDialog";
 import { BatchNameDialog } from "./components/BatchNameDialog";
 import { RawOpenDialog } from "./components/RawOpenDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
@@ -18,17 +20,19 @@ import { ContextMenu } from "./components/ContextMenu";
 import { XrefsDialog } from "./components/XrefsDialog";
 import { Toasts } from "./components/Toasts";
 import { Welcome } from "./components/Welcome";
+import { Sewing } from "./stitch/Sewing";
 import { Workspace } from "./components/Workspace";
 import { desktop } from "./engine/client";
 import { debug } from "./debug";
 import { fromFile, pickFile } from "./files";
 import { t, useT } from "./i18n";
+import { keyOf } from "./keys";
 import { useStore } from "./store";
 
 /** The plugin command bound to this key press, if any: `[plugin id, command id]`. */
 function pluginHotkey(e: KeyboardEvent, list: { id: string; commands: { id: string; key?: string | null }[] }[]): [string, string] | null {
   if (!(e.ctrlKey || e.metaKey || e.altKey) || e.repeat) return null;
-  const k = e.key.toUpperCase();
+  const k = keyOf(e).toUpperCase();
   if (!/^([A-Z0-9]|F([1-9]|1[0-2]))$/.test(k)) return null;
   const combo = [e.ctrlKey || e.metaKey ? "Ctrl" : null, e.altKey ? "Alt" : null, e.shiftKey ? "Shift" : null, k].filter(Boolean).join("+");
   for (const p of list) for (const c of p.commands) if (c.key === combo) return [p.id, c.id];
@@ -95,15 +99,17 @@ export function App() {
     const onKey = async (e: KeyboardEvent) => {
       const st = useStore.getState();
       const mod = e.ctrlKey || e.metaKey;
+      const key = keyOf(e);
       const typing = (e.target as HTMLElement)?.closest?.("input, textarea");
-      if (mod && e.key.toLowerCase() === "o") {
+      if (mod && key === "o") {
         e.preventDefault();
         const src = await pickFile();
         if (src) st.open(src);
-      } else if ((mod && e.key.toLowerCase() === "k") || (mod && e.key.toLowerCase() === "p")) {
+      } else if ((mod && key === "k") || (mod && key === "p")) {
         e.preventDefault();
         st.set("paletteOpen", !st.paletteOpen);
-      } else if (mod && e.key === "`") {
+      // The key left of 1 types an apostrophe on the Ukrainian layout: Ctrl with it is still Ctrl+`.
+      } else if (mod && (key === "`" || e.code === "Backquote")) {
         e.preventDefault();
         st.set("consoleOpen", !st.consoleOpen);
       } else if ((e.target as HTMLElement)?.closest?.('[aria-modal="true"]')) {
@@ -113,66 +119,66 @@ export function App() {
         const [pid, cid] = pluginHotkey(e, st.plugins.list)!;
         e.preventDefault();
         void st.runPlugin(pid, cid);
-      } else if (typing || st.dialog || st.paletteOpen || st.search || st.xrefsFor != null || st.memoryOpen || st.rawOpen || st.batchName || st.compare || st.agentConnectOpen || st.ledgerOpen || !st.session) {
+      } else if (typing || st.dialog || st.paletteOpen || st.search || st.xrefsFor != null || st.memoryOpen || st.rawOpen || st.batchName || st.compare || st.agentConnectOpen || st.ledgerOpen || st.profileOpen || !st.session) {
         return;
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "z") {
+      } else if (mod && !e.shiftKey && key === "z") {
         e.preventDefault();
         st.undo();
-      } else if (mod && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+      } else if (mod && (key === "y" || (e.shiftKey && key === "z"))) {
         e.preventDefault();
         st.redo();
-      } else if (e.altKey && ["b", "t", "i"].includes(e.key.toLowerCase())) {
+      } else if (e.altKey && ["b", "t", "i"].includes(key)) {
         e.preventDefault();
-        st.set("search", ({ b: "bytes", t: "text", i: "immediate" } as const)[e.key.toLowerCase() as "b" | "t" | "i"]);
-      } else if (e.altKey && e.key.toLowerCase() === "m" && st.cursor != null) {
+        st.set("search", ({ b: "bytes", t: "text", i: "immediate" } as const)[key as "b" | "t" | "i"]);
+      } else if (e.altKey && key === "m" && st.cursor != null) {
         e.preventDefault();
         const cur = st.annotations.bookmarks?.[String(st.cursor)];
         st.set("dialog", { kind: "bookmark", va: st.cursor, initial: cur ?? "" });
-      } else if (mod && e.key.toLowerCase() === "m") {
+      } else if (mod && key === "m") {
         e.preventDefault();
         st.set("sidebarOpen", true);
         st.set("sidebarTab", "bookmarks");
-      } else if (e.key === "F9" && desktop) {
+      } else if (key === "F9" && desktop) {
         e.preventDefault();
         st.set("debugOpen", true);
         debug.cmd("continue");
-      } else if (e.key === "F7" && st.debug) {
+      } else if (key === "F7" && st.debug) {
         e.preventDefault();
         debug.cmd("step_into");
-      } else if (e.key === "F8" && st.debug) {
+      } else if (key === "F8" && st.debug) {
         e.preventDefault();
         debug.cmd("step_over");
-      } else if (e.key === "F4" && st.debug && st.cursor != null) {
+      } else if (key === "F4" && st.debug && st.cursor != null) {
         e.preventDefault();
         debug.runTo(st.cursor);
-      } else if (e.key === "F2" && st.cursor != null) {
+      } else if (key === "F2" && st.cursor != null) {
         e.preventDefault();
         debug.toggleBreakpoint(st.cursor);
-      } else if (e.key === "F5" && e.shiftKey && st.debug) {
+      } else if (key === "F5" && e.shiftKey && st.debug) {
         e.preventDefault();
         debug.cmd("stop");
-      } else if (e.key === "F5") {
+      } else if (key === "F5") {
         e.preventDefault();
         st.set("centerTab", st.centerTab === "pseudo" ? "disasm" : "pseudo");
-      } else if (e.key === "g" && !mod) {
+      } else if (key === "g" && !mod) {
         e.preventDefault();
         st.set("paletteOpen", true);
-      } else if (e.key === "Escape" && st.highlight) {
+      } else if (key === "Escape" && st.highlight) {
         st.set("highlight", null);
-      } else if ((e.altKey && e.key === "ArrowLeft") || (e.key === "Escape" && !st.paletteOpen && !st.menuOpen && !st.contextMenu)) {
+      } else if ((e.altKey && key === "ArrowLeft") || (key === "Escape" && !st.paletteOpen && !st.menuOpen && !st.contextMenu)) {
         e.preventDefault();
         st.back();
-      } else if (e.altKey && e.key === "ArrowRight") {
+      } else if (e.altKey && key === "ArrowRight") {
         e.preventDefault();
         st.forward();
-      } else if (mod && e.key === "b") {
+      } else if (mod && key === "b") {
         e.preventDefault();
         st.set("sidebarOpen", !st.sidebarOpen);
-      } else if (mod && e.key === "j") {
+      } else if (mod && key === "j") {
         e.preventDefault();
         st.set("inspectorOpen", !st.inspectorOpen);
-      } else if (!mod && !e.altKey && ["1", "2", "3", "4", "5", "6"].includes(e.key)) {
-        st.set("centerTab", (["overview", "disasm", "graph", "pseudo", "calls", "hex"] as const)[Number(e.key) - 1]);
+      } else if (!mod && !e.altKey && ["1", "2", "3", "4", "5", "6"].includes(key)) {
+        st.set("centerTab", (["overview", "disasm", "graph", "pseudo", "calls", "hex"] as const)[Number(key) - 1]);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -185,8 +191,8 @@ export function App() {
       {loading && (
         <div className="loading-veil">
           <div className="loading-card" role="status" aria-live="polite" aria-label={tr("common.loading")}>
-            <div className="loading-orbit">
-              <div className="spinner big" />
+            <div className="loading-sew">
+              <Sewing size={62} loop />
             </div>
             <div className="loading-name mono">{loading.name}</div>
             <div className="loading-phase">{loading.phase}</div>
@@ -209,7 +215,9 @@ export function App() {
       <ContextMenu />
       <AboutDialog />
       <PreferencesDialog />
+      <ProfileDialog />
       <ShortcutsDialog />
+      <LearnDialog />
       <UpdateDialog />
       <RawOpenDialog />
       <BatchNameDialog />

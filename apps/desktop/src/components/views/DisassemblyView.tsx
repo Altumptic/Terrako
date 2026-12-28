@@ -3,9 +3,11 @@ import { ChevronsUp, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Instruction } from "../../engine/types";
+import { keyOf } from "../../keys";
 import { hasNumber, openEnumDialog, setOperand, toggleHex } from "../../operands";
 import { useT } from "../../i18n";
 import { hex, useStore } from "../../store";
+import { Empty } from "../../stitch/Empty";
 import { labelHints } from "./labelHints";
 import { InstructionText } from "./Listing";
 
@@ -205,7 +207,10 @@ export function DisassemblyView() {
         pendingScroll.current = n.address;
       }
     };
-    switch (e.key) {
+    const key = keyOf(e);
+    // Ctrl and Cmd combinations belong to the app (Ctrl+P is the palette), not to the letter.
+    if ((e.ctrlKey || e.metaKey) && /^[a-z;:]$/.test(key)) return;
+    switch (key) {
       case "ArrowDown":
         e.preventDefault();
         move(1);
@@ -229,8 +234,7 @@ export function DisassemblyView() {
         e.preventDefault();
         s.set("centerTab", "graph");
         break;
-      case "n":
-      case "N": {
+      case "n": {
         e.preventDefault();
         if (cursor == null) break;
         const fn = [...fnStarts.values()].filter((f) => f.address <= cursor && cursor < f.address + Math.max(1, f.size)).pop();
@@ -244,40 +248,31 @@ export function DisassemblyView() {
         if (cursor != null) s.set("dialog", { kind: "comment", va: cur?.address ?? cursor, initial: cur?.user_comment ?? "" });
         break;
       case "x":
-      case "X":
         e.preventDefault();
         if (cursor != null) s.set("xrefsFor", cur?.address ?? cursor);
         break;
       case "q":
-      case "Q":
         if (!e.altKey) break;
         e.preventDefault();
         if (cur) s.set("dialog", { kind: "struct", va: cur.address, initial: "" });
         break;
       case "u":
-      case "U":
         e.preventDefault();
         if (cur) s.item("undefine", cur.address);
         break;
       case "c":
-      case "C":
-        if (e.ctrlKey || e.metaKey) break;
         e.preventDefault();
         if (cur) s.item("code", cur.address);
         break;
       case "d":
-      case "D":
         e.preventDefault();
         if (cur) s.item("data", cur.address);
         break;
       case "a":
-      case "A":
-        if (e.ctrlKey || e.metaKey) break;
         e.preventDefault();
         if (cur) s.item("string", cur.address);
         break;
       case "p":
-      case "P":
         e.preventDefault();
         if (cursor != null) s.makeFunction(cur?.address ?? cursor);
         break;
@@ -286,26 +281,21 @@ export function DisassemblyView() {
         s.set("centerTab", "pseudo");
         break;
       case "h":
-      case "H":
-        if (e.ctrlKey || e.metaKey || e.altKey) break;
+        if (e.altKey) break;
         e.preventDefault();
         if (hasNumber(cur)) toggleHex(cur!);
         break;
       case "r":
-      case "R":
-        if (e.ctrlKey || e.metaKey || e.altKey) break;
+        if (e.altKey) break;
         e.preventDefault();
         if (hasNumber(cur)) setOperand(cur!, "char");
         break;
       case "b":
-      case "B":
-        if (e.ctrlKey || e.metaKey || e.altKey) break;
+        if (e.altKey) break;
         e.preventDefault();
         if (hasNumber(cur)) setOperand(cur!, "bin");
         break;
       case "m":
-      case "M":
-        if (e.ctrlKey || e.metaKey) break;
         if (e.altKey) break; // Alt+M: bookmark
         e.preventDefault();
         if (cur) openEnumDialog(cur);
@@ -314,7 +304,7 @@ export function DisassemblyView() {
   };
 
   if (!info.disassembly_supported) {
-    return <div className="empty">{t("view.code.unsupported")}</div>;
+    return <Empty>{t("view.code.unsupported")}</Empty>;
   }
   if (error) return <div className="empty">{error}</div>;
 

@@ -128,6 +128,8 @@ Everything stays on your machine. The data folder is `%APPDATA%\Paranoia` on Win
 | AI assistant disclosure ledger: host, task, model, redaction counts, request/response SHA-256 | the data folder's `assistant-ledger.jsonl` | Show what the assistant sent | You delete the file |
 | Recent files: name, full path, SHA-256, format, size, time | the workspace database | The start screen | You remove it |
 | UI preferences, console scripts | `localStorage` | Convenience | Cleared with app data |
+| Profile nickname, optional (cleaned of control and bidi characters, at most 32 characters, read back as untrusted input) | `localStorage` | The name and icon in the header; sent nowhere | You remove it in the profile dialog |
+| The last window and title-bar colours (two hex values, read back as untrusted input) | the data folder's `window-colors.json` | No flash of another theme at start | Cleared with app data |
 | MCP ledger: each answer given to an agent, with hashes | the file given to `--ledger` | A record of what an agent saw | You delete it |
 | Python run files | a fresh `%TEMP%\paranoia-py-*` folder | Running the script | Deleted when it ends |
 

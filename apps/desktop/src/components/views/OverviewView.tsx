@@ -9,7 +9,7 @@ import { Triage } from "../overview/Triage";
 import { Parts } from "../overview/Parts";
 import { Weaknesses } from "../overview/Weaknesses";
 import { EntropyChart } from "../overview/EntropyChart";
-import { ENTROPY_PACKED, accessWords, damagedDirectory, functionCounts, mainSections, protectionCount, protections, sectionAt, type SectionRow } from "../overview/logic";
+import { ENTROPY_PACKED, accessWords, damagedDirectory, decodedFrom, functionCounts, mainSections, protectionCount, protections, sectionAt, type SectionRow } from "../overview/logic";
 import { useFormatSize } from "../overview/shared";
 import "../overview/overview.css";
 
@@ -267,7 +267,7 @@ function Details({ info }: { info: BinaryInfo }) {
         <h3 className="ab-h2">{t("about.details.hashes")}</h3>
         <dl className="ab-kv">
           <div>
-            <dt>SHA-1</dt>
+            <dt>{decodedFrom(info) ? t("about.sha1.image") : "SHA-1"}</dt>
             <dd className="mono selectable">{info.hashes.sha1}</dd>
           </div>
           {info.hashes.imphash && (

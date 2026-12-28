@@ -37,6 +37,8 @@ export interface RecentFile {
   name: string;
   path: string | null;
   sha256: string;
+  /** Of the file on disk, when the analysed bytes are not the file's (a decoded firmware image). */
+  fileSha256?: string;
   format: string;
   arch: string;
   size: number;
