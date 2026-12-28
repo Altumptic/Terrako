@@ -916,6 +916,7 @@ export const en: Record<Key, Entry> = {
   "dlg.ai.keySaved": "(saved)",
   "dlg.ai.keyKeep": "leave empty to keep",
   "dlg.ai.keyNone": "local servers need none",
+  "dlg.ai.keyOtherServer": "No key is saved for this server. The saved key was entered for {host} and is only sent there.",
   "dlg.ai.noEncryption": "This system cannot encrypt secrets, so the key is kept in memory for this session only.",
   "dlg.ai.privacy": "Privacy",
   "dlg.ai.redactStrings": "Hide the file's strings from the model; names derived from them become aRedactedN.",

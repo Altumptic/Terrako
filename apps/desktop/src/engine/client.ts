@@ -152,6 +152,8 @@ export interface AiSettings {
   endpoint: string;
   model: string;
   hasKey: boolean;
+  /** The server (`host:port`) the saved key was entered for; "" when there is none. */
+  keyHost: string;
   local: boolean;
   host: string;
   /** Replace the file's strings (and names derived from them) with placeholders before sending. */

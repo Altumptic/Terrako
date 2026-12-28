@@ -267,7 +267,7 @@ handle("python:stop", () => python.stop());
 // AI assistant: off until configured. The page never sees the key and has no network access;
 // this process makes the request, and a remote (non-loopback) host needs the user's explicit consent.
 const aiFile = () => path.join(app.getPath("userData"), "ai-settings.json");
-/** The API key kept in memory when the OS cannot encrypt it for storage. */
+/** `{ host, key }` kept in memory when the OS cannot encrypt the API key for storage. */
 let aiSessionKey = null;
 /** The batch (naming many functions) the user approved for a remote host: its id and how many requests are left. */
 let aiBatch = null;
@@ -282,16 +282,17 @@ function aiRead() {
   }
 }
 const aiWrite = (s) => fs.writeFileSync(aiFile(), JSON.stringify(s), "utf8");
-function aiKey(s) {
-  if (aiSessionKey) return aiSessionKey;
-  if (!s.keyEnc || !safeStorage.isEncryptionAvailable()) return "";
+function aiDecrypt(keyEnc) {
+  if (!safeStorage.isEncryptionAvailable()) return "";
   try {
-    return safeStorage.decryptString(Buffer.from(s.keyEnc, "base64"));
+    return safeStorage.decryptString(Buffer.from(keyEnc, "base64"));
   } catch {
     return "";
   }
 }
-const aiPublic = (s) => ({ ...ai.publicSettings({ ...s, keyEnc: s.keyEnc || (aiSessionKey ? "session" : "") }), encryption: safeStorage.isEncryptionAvailable() });
+/** The API key for a request to `host`; "" unless a key was entered for that server. */
+const aiKey = (s, host) => ai.keyFor(s, host, { session: aiSessionKey, decrypt: aiDecrypt });
+const aiPublic = (s) => ({ ...ai.publicSettings(s, { session: aiSessionKey }), encryption: safeStorage.isEncryptionAvailable() });
 
 // The assistant's disclosure ledger: one hash-chained JSON line per request and per answer, in
 // the app's data folder. It records hashes, counts and the host — never the code or the answer.
@@ -423,19 +424,15 @@ handle("ai:set", async (_e, input) => {
       next.approvedHost = cur.approvedHost;
     }
   }
-  // Key: undefined keeps it, null / "" clears it, a string replaces it (encrypted with the OS keystore when possible).
-  if (input.key === undefined) {
-    if (cur.keyEnc) next.keyEnc = cur.keyEnc;
-  } else if (typeof input.key === "string" && input.key) {
-    if (safeStorage.isEncryptionAvailable()) {
-      next.keyEnc = safeStorage.encryptString(input.key).toString("base64");
-      aiSessionKey = null;
-    } else {
-      aiSessionKey = input.key; // memory only; never written in clear text
-    }
-  } else {
-    aiSessionKey = null;
-  }
+  // Key: undefined keeps it, null / "" clears it, a string replaces it (encrypted with the OS keystore when
+  // possible). A key belongs to the server it was entered for and is never sent to another one.
+  const host = next.endpoint ? ai.parseEndpoint(next.endpoint).host : "";
+  const key = ai.nextKey(cur, input.key, host, {
+    session: aiSessionKey,
+    encrypt: safeStorage.isEncryptionAvailable() ? (k) => safeStorage.encryptString(k).toString("base64") : null,
+  });
+  Object.assign(next, key.stored);
+  aiSessionKey = key.session;
   aiConsent.clear();
   aiWrite(next);
   return aiPublic(next);
@@ -453,15 +450,15 @@ function aiApprovedEndpoint() {
 
 // The models a server offers. Sends only the API key.
 handle("ai:models", async () => {
-  const { s } = aiApprovedEndpoint();
-  return ai.listModels({ endpoint: s.endpoint, key: aiKey(s) });
+  const { s, ep } = aiApprovedEndpoint();
+  return ai.listModels({ endpoint: s.endpoint, key: aiKey(s, ep.host) });
 });
 
 // A fixed one-line prompt that proves endpoint, key and model work. Sends no code.
 handle("ai:test", async () => {
   const { s, ep } = aiApprovedEndpoint();
   const started = Date.now();
-  const text = await ai.chat({ endpoint: s.endpoint, key: aiKey(s), model: s.model, messages: ai.TEST_MESSAGES });
+  const text = await ai.chat({ endpoint: s.endpoint, key: aiKey(s, ep.host), model: s.model, messages: ai.TEST_MESSAGES });
   return { text: text.slice(0, 300), millis: Date.now() - started, host: ep.host, local: ep.local };
 });
 // One assistant request. Redaction (opt-in) replaces the file's strings and IP-like constants
@@ -550,7 +547,7 @@ Every request is recorded in the disclosure ledger. You can cancel the batch at 
   const ctl = new AbortController();
   aiCancel = ctl;
   try {
-    const text = await ai.chat({ endpoint: s.endpoint, key: aiKey(s), model: s.model, messages, signal: ctl.signal });
+    const text = await ai.chat({ endpoint: s.endpoint, key: aiKey(s, ep.host), model: s.model, messages, signal: ctl.signal });
     try {
       aiLedgerAppend({
         event: "answer",

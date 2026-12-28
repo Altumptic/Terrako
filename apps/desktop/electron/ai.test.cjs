@@ -240,13 +240,14 @@ test("public settings never include the key", () => {
     endpoint: "https://api.example.com/v1",
     model: "m",
     hasKey: true,
+    keyHost: "api.example.com",
     local: false,
     host: "api.example.com",
     redactStrings: true,
     redactIps: false,
   });
   assert.equal(JSON.stringify(p).includes("SECRET"), false);
-  assert.deepEqual(A.publicSettings({}), { endpoint: "", model: "", hasKey: false, local: true, host: "", redactStrings: false, redactIps: false });
+  assert.deepEqual(A.publicSettings({}), { endpoint: "", model: "", hasKey: false, keyHost: "", local: true, host: "", redactStrings: false, redactIps: false });
 });
 
 test("verifyLedger checks empty, valid, tampered and malformed chains", () => {
@@ -284,4 +285,86 @@ test("buildMessages supports triage task", () => {
   assert.equal(msgs[0].role, "system");
   assert.match(msgs[1].content, /Binary triage report for sample\.exe/);
   assert.match(msgs[1].content, /Toolchain: Rust/);
+});
+
+test("a saved API key is never handed to another server", () => {
+  const decrypt = (enc) => enc.replace("enc:", "");
+  const encrypt = (k) => `enc:${k}`;
+  const saved = { endpoint: "https://api.anthropic.com/v1", keyEnc: "enc:sk-ant", keyHost: "api.anthropic.com" };
+  assert.equal(A.keyFor(saved, "api.anthropic.com", { decrypt }), "sk-ant");
+  for (const host of ["openrouter.ai", "127.0.0.1:11434", "api.anthropic.com.evil.com", "api.anthropic.com:8443", ""]) {
+    assert.equal(A.keyFor(saved, host, { decrypt }), "", host);
+  }
+  // Choosing another preset saves a new endpoint without a key: the stored key keeps its own server.
+  const switched = { endpoint: "https://openrouter.ai/api/v1", ...A.nextKey(saved, undefined, "openrouter.ai", { encrypt }).stored };
+  assert.deepEqual(switched, { endpoint: "https://openrouter.ai/api/v1", keyEnc: "enc:sk-ant", keyHost: "api.anthropic.com" });
+  assert.equal(A.keyFor(switched, "openrouter.ai", { decrypt }), "");
+  assert.equal(A.publicSettings(switched).hasKey, false);
+  assert.equal(A.publicSettings(switched).keyHost, "api.anthropic.com");
+  // Going back finds the key again; turning the assistant off and on does not lose it either.
+  const back = { endpoint: saved.endpoint, ...A.nextKey(switched, undefined, "api.anthropic.com", { encrypt }).stored };
+  assert.equal(A.keyFor(back, "api.anthropic.com", { decrypt }), "sk-ant");
+  const off = A.nextKey(saved, undefined, "", { encrypt }).stored;
+  assert.equal(off.keyHost, "api.anthropic.com");
+
+  // A new key belongs to the server it was entered for; an empty one removes it.
+  assert.deepEqual(A.nextKey(saved, "sk-or", "openrouter.ai", { encrypt }).stored, { keyEnc: "enc:sk-or", keyHost: "openrouter.ai" });
+  assert.deepEqual(A.nextKey(saved, "", "openrouter.ai", { encrypt }), { stored: {}, session: null });
+  assert.throws(() => A.nextKey(saved, "sk-new", "", { encrypt }), /endpoint/);
+
+  // Without OS encryption the key stays in memory, bound the same way.
+  const mem = A.nextKey({}, "sk-mem", "api.openai.com");
+  assert.deepEqual(mem, { stored: {}, session: { host: "api.openai.com", key: "sk-mem" } });
+  assert.equal(A.keyFor({}, "api.openai.com", { session: mem.session, decrypt }), "sk-mem");
+  assert.equal(A.keyFor({}, "api.deepseek.com", { session: mem.session, decrypt }), "");
+  assert.deepEqual(A.nextKey({}, undefined, "api.deepseek.com", { session: mem.session }).session, mem.session);
+  assert.equal(A.publicSettings({ endpoint: "https://api.deepseek.com/v1" }, { session: mem.session }).hasKey, false);
+  assert.equal(A.publicSettings({ endpoint: "https://api.openai.com/v1" }, { session: mem.session }).hasKey, true);
+});
+
+test("a key saved before servers were recorded belongs to the configured server", () => {
+  const decrypt = () => "sk-old";
+  const old = { endpoint: "https://api.openai.com/v1", keyEnc: "x" };
+  assert.equal(A.keyFor(old, "api.openai.com", { decrypt }), "sk-old");
+  assert.equal(A.keyFor(old, "openrouter.ai", { decrypt }), "");
+  // Saving another endpoint keeps the key with the server it was used with.
+  assert.equal(A.nextKey(old, undefined, "openrouter.ai").stored.keyHost, "api.openai.com");
+});
+
+/** A reply that keeps sending chunks for as long as it is read. */
+function endless(chunk) {
+  const seen = { pulls: 0, cancelled: false };
+  const body = new ReadableStream({
+    pull(c) {
+      seen.pulls += 1;
+      c.enqueue(chunk);
+    },
+    cancel() {
+      seen.cancelled = true;
+    },
+  });
+  return { seen, fetchImpl: async () => new Response(body, { status: 200 }) };
+}
+
+test("a reply is cut off while it is being read", { timeout: 20000 }, async () => {
+  const chunk = new TextEncoder().encode("x".repeat(64 * 1024));
+  const chat = endless(chunk);
+  await assert.rejects(A.chat({ endpoint: "http://127.0.0.1:1/v1", model: "m", messages: [], fetchImpl: chat.fetchImpl }), /unexpectedly large/);
+  assert.equal(chat.seen.cancelled, true);
+  assert.ok(chat.seen.pulls < 20, `${chat.seen.pulls} chunks were read`);
+  const models = endless(chunk);
+  await assert.rejects(A.listModels({ endpoint: "http://127.0.0.1:1/v1", fetchImpl: models.fetchImpl }), /model list is unexpectedly large/);
+  assert.equal(models.seen.cancelled, true);
+  // The limit counts bytes: 100 000 three-byte characters are over 256 KB though the text is shorter.
+  const wide = JSON.stringify({ choices: [{ message: { content: "\u2014".repeat(1) + "—".repeat(100000) } }] });
+  await assert.rejects(A.chat({ endpoint: "http://127.0.0.1:1/v1", model: "m", messages: [], fetchImpl: async () => new Response(wide) }), /unexpectedly large/);
+  // A streamed answer under the limit is read whole, a character split between chunks included.
+  const bytes = new TextEncoder().encode(JSON.stringify({ choices: [{ message: { content: "ї — ok" } }] }));
+  const split = new ReadableStream({
+    start(c) {
+      for (const b of bytes) c.enqueue(Uint8Array.of(b));
+      c.close();
+    },
+  });
+  assert.equal(await A.chat({ endpoint: "http://127.0.0.1:1/v1", model: "m", messages: [], fetchImpl: async () => new Response(split) }), "ї — ok");
 });

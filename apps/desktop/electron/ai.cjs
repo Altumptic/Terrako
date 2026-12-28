@@ -175,6 +175,32 @@ function readAnswer(protocol, j) {
   return j?.choices?.[0]?.message?.content;
 }
 
+/**
+ * The body of a reply, read in pieces and counted in bytes; `null` once it goes past `max`, without
+ * reading the rest, so a broken or hostile server cannot fill the main process's memory.
+ */
+async function readCapped(res, max) {
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    // A reply with no stream (the tests' stand-in for fetch).
+    const text = await res.text();
+    return Buffer.byteLength(text, "utf8") > max ? null : text;
+  }
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 /** Calls the model. `fetchImpl` defaults to the global fetch. */
 async function chat({ endpoint, key, model, messages, fetchImpl, signal }) {
   const f = fetchImpl ?? globalThis.fetch;
@@ -190,14 +216,17 @@ async function chat({ endpoint, key, model, messages, fetchImpl, signal }) {
   let text;
   try {
     res = await f(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: ctl.signal, redirect: "error" });
-    text = await res.text();
+    text = await readCapped(res, MAX_REPLY_BYTES);
   } catch (e) {
     if (ctl.signal.aborted) throw new Error("The model did not answer in time (or the request was cancelled)");
     throw new Error(`Cannot reach ${ep.host}: ${e instanceof Error ? e.message : e}`);
   } finally {
     clearTimeout(timer);
   }
-  if (text.length > MAX_REPLY_BYTES) throw new Error("The reply is unexpectedly large");
+  if (text === null) {
+    ctl.abort();
+    throw new Error("The reply is unexpectedly large");
+  }
   if (!res.ok) {
     let detail = "";
     try {
@@ -245,14 +274,17 @@ async function listModels({ endpoint, key, fetchImpl, signal }) {
   let text;
   try {
     res = await f(`${ep.url}/models`, { method: "GET", headers, signal: ctl.signal, redirect: "error" });
-    text = await res.text();
+    text = await readCapped(res, MAX_MODELS_BYTES);
   } catch (e) {
     if (ctl.signal.aborted) throw new Error(`${ep.host} did not answer in time`);
     throw new Error(`Cannot reach ${ep.host}: ${e instanceof Error ? e.message : e}`);
   } finally {
     clearTimeout(timer);
   }
-  if (text.length > MAX_MODELS_BYTES) throw new Error("The model list is unexpectedly large");
+  if (text === null) {
+    ctl.abort();
+    throw new Error("The model list is unexpectedly large");
+  }
   if (!res.ok) throw new Error(`${ep.host} answered ${res.status} to the model list request`);
   let j;
   try {
@@ -663,8 +695,51 @@ function verifyLedger(jsonlText) {
   return { ok: brokenAt === null, brokenAt, error, errorCode, summary, entries: entries.slice(-500).reverse() };
 }
 
+/** `host:port` of a stored endpoint, or "" when there is none or it is not usable. */
+function endpointHost(endpoint) {
+  if (!endpoint) return "";
+  try {
+    return parseEndpoint(endpoint).host;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The server the stored key was entered for. A key saved before this was recorded belongs to the
+ * server that was configured with it.
+ */
+function keyHostOf(s) {
+  if (!s.keyEnc) return "";
+  return typeof s.keyHost === "string" ? s.keyHost : endpointHost(s.endpoint);
+}
+
+/**
+ * The API key that may be sent to `host`: only a key that was entered for that very server, so
+ * that choosing another provider or address never hands it the previous one's key. `session` is
+ * the `{ host, key }` held in memory when the OS cannot encrypt; `decrypt` opens the stored one.
+ */
+function keyFor(s, host, { session = null, decrypt } = {}) {
+  if (!host) return "";
+  if (session) return session.host === host ? session.key : "";
+  return s.keyEnc && keyHostOf(s) === host ? decrypt(s.keyEnc) : "";
+}
+
+/**
+ * What to keep of the API key when the settings are saved. `input` undefined keeps the stored key
+ * (still bound to its own server), "" or null removes it, a string replaces it and is bound to
+ * `host`. `encrypt` is null when the OS cannot encrypt; the key then stays in memory only.
+ */
+function nextKey(cur, input, host, { session = null, encrypt = null } = {}) {
+  if (input === undefined) return { stored: cur.keyEnc ? { keyEnc: cur.keyEnc, keyHost: keyHostOf(cur) } : {}, session };
+  if (typeof input !== "string" || !input) return { stored: {}, session: null };
+  if (!host) throw new Error("Set an endpoint before saving an API key: the key is kept for that server only");
+  if (encrypt) return { stored: { keyEnc: encrypt(input), keyHost: host }, session: null };
+  return { stored: {}, session: { host, key: input } };
+}
+
 /** Stored settings, with what is safe to show the page. */
-function publicSettings(s) {
+function publicSettings(s, { session = null } = {}) {
   let ep = null;
   try {
     ep = s.endpoint ? parseEndpoint(s.endpoint) : null;
@@ -674,7 +749,9 @@ function publicSettings(s) {
   return {
     endpoint: ep?.url ?? "",
     model: s.model ?? "",
-    hasKey: Boolean(s.keyEnc),
+    // Whether there is a key for *this* server, and which server the kept key belongs to.
+    hasKey: Boolean(ep && (session ? session.host === ep.host : s.keyEnc && keyHostOf(s) === ep.host)),
+    keyHost: session ? session.host : keyHostOf(s),
     local: ep?.local ?? true,
     host: ep?.host ?? "",
     redactStrings: s.redactStrings === true,
@@ -709,5 +786,7 @@ module.exports = {
   ledgerLine,
   verifyLedger,
   publicSettings,
+  keyFor,
+  nextKey,
   MAX_CODE_CHARS,
 };

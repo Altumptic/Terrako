@@ -4,6 +4,10 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+### Security
+- A saved API key is sent only to the server it was entered for. Before, choosing another preset or address kept the key, and the next request, model list or test sent it to the new server. The settings dialog now says when the server in the field has no key.
+- The assistant cuts off a reply that is too large while it arrives. Before, the whole reply was read into memory first.
+
 ### Fixed
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
 
