@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("paranoia", {
   checkForUpdates: () => ipcRenderer.invoke("update:check"),
   checkCves: (libs) => ipcRenderer.invoke("osv:check", libs),
   externalTools: () => ipcRenderer.invoke("tools:external"),
+  gitPickStatus: () => ipcRenderer.invoke("git:pickStatus"),
+  sandboxRun: (filePath) => ipcRenderer.invoke("sandbox:run", filePath),
   // Known before the first paint, so the title bar can reserve room for the traffic lights.
   platform: process.platform,
   saveDialog: (name, filters) => ipcRenderer.invoke("dialog:save", name, filters),

@@ -15,6 +15,8 @@ const policy = require("./policy.cjs");
 const update = require("./update.cjs");
 const osv = require("./osv.cjs");
 const externalTools = require("./externalTools.cjs");
+const gitSync = require("./gitSync.cjs");
+const sandbox = require("./sandbox.cjs");
 
 const isDev = !app.isPackaged && process.env.PARANOIA_DEV_URL;
 const ROOT = path.resolve(__dirname, "..");
@@ -682,6 +684,19 @@ handle("osv:check", (_e, libs) => osv.checkCves((url, init) => net.fetch(url, in
 
 // Read-only probe for optional external tools (git, jadx, ilspycmd, diec, frida, sandbox).
 handle("tools:external", () => externalTools.detectExternalTools());
+
+// Optional local Git status on a directory explicitly picked by the user.
+handle("git:pickStatus", async () => {
+  const r = await dialog.showOpenDialog(win, { title: "Select Git knowledge-base folder", properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return gitSync.gitStatus(r.filePaths[0]);
+});
+
+// Sandbox-guarded sample run: refuses unless an isolated sandbox is present.
+handle("sandbox:run", async (_e, filePath) => {
+  if (!pathAllowed(filePath)) return { ok: false, refused: true, reason: "Path not allowed." };
+  return sandbox.runInSandbox(filePath);
+});
 
 // Drag & drop: the preload resolves a dropped File to its path (only real files have one).
 ipcMain.on("path:allow", (e, p) => {
