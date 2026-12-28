@@ -50,6 +50,7 @@ export function versions() {
   const plock = JSON.parse(read("apps/desktop/package-lock.json"));
   out.push({ where: "apps/desktop/package-lock.json", version: plock.version });
   out.push({ where: 'apps/desktop/package-lock.json packages[""]', version: plock.packages?.[""]?.version });
+  out.push({ where: "CITATION.cff", version: /^version:\s*"([^"]+)"/m.exec(read("CITATION.cff"))?.[1] });
   return out;
 }
 
@@ -121,16 +122,18 @@ export function check({ tag } = {}) {
   }
   for (const s of all) if (s.title !== "Unreleased" && !s.version) problems.push(`CHANGELOG.md: heading "## ${s.title}" is neither "Unreleased" nor "X.Y.Z — YYYY-MM-DD"`);
   problems.push(...forbiddenWords());
+  problems.push(...docsCurrent(core(base)));
+  problems.push(...labelLinks(read("README.md"), (p) => (existsSync(file(p)) && statSync(file(p)).isFile() ? read(p) : null)));
   return problems;
 }
 
 /** Words the Altumptic baseline forbids in marketing (PSB 1.1). docs/PSB.md and this script quote them. */
 const FORBIDDEN = /military[- ]grade|unhackable|100 ?% anonymous|ai[- ]secured/i;
 
-/** The README, the documentation and the interface text must not use them. */
+/** The README, the documentation, the site and the interface text must not use them. */
 export function forbiddenWords() {
   const out = [];
-  const roots = ["README.md", "SECURITY.md", "CHANGELOG.md", "docs", "apps/desktop/src"];
+  const roots = ["README.md", "SECURITY.md", "CHANGELOG.md", "docs", "site", "apps/desktop/src"];
   const walk = (rel) => {
     const abs = file(rel);
     if (!existsSync(abs)) return;
@@ -143,6 +146,49 @@ export function forbiddenWords() {
   };
   roots.forEach(walk);
   return out;
+}
+
+/**
+ * The README and the site may not speak of another version as the one they describe
+ * ("Version 0.11.0 has no …" after 0.12.0 is out). "From 0.10.0" and the like are history.
+ */
+export function docsCurrent(version, texts = { "README.md": read("README.md"), "site/index.html": read("site/index.html") }) {
+  return Object.entries(texts).flatMap(([name, text]) =>
+    [...text.matchAll(/\bversion v?(\d+\.\d+\.\d+)/gi)]
+      .filter((m) => m[1] !== version)
+      .map((m) => `${name} speaks of version ${m[1]}; the current one is ${version}`),
+  );
+}
+
+/** GitHub's anchor for a heading. */
+const slug = (heading) => heading.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replaceAll(" ", "-");
+
+/**
+ * Every label on the README links to its proof (Strata DOC-3): a web page, or a file of this
+ * repository, and the heading in it when there is an anchor. `readFile` returns null for a
+ * path that is not a file.
+ */
+export function labelLinks(readme, readFile) {
+  const line = readme.split("\n").find((l) => l.includes("`PSB-C`"));
+  if (!line) return ["README.md has no line of labels"];
+  const problems = [];
+  const labels = line.replace(/\(\[what these mean\].*$/, "").split("·").map((s) => s.trim()).filter(Boolean);
+  for (const label of labels) {
+    const m = /^\[`([A-Z0-9:_-]+)`\]\(([^)]+)\)$/.exec(label);
+    if (!m) {
+      problems.push(`README.md: the label ${label} does not link to its proof`);
+      continue;
+    }
+    const [, name, target] = m;
+    if (target.startsWith("https://")) continue;
+    const [path, anchor] = target.split("#");
+    const text = readFile(path);
+    if (text === null) problems.push(`README.md: ${name} links to ${path}, which does not exist`);
+    else if (anchor && ![...text.matchAll(/^#{1,6} +(.+?) *$/gm)].some((h) => slug(h[1]) === anchor)) {
+      problems.push(`README.md: ${name} links to #${anchor}, and ${path} has no such heading`);
+    }
+  }
+  return problems;
 }
 
 function cmp(a, b) {
@@ -258,6 +304,7 @@ export function bump(version, date) {
     if (lock.packages?.[""]) lock.packages[""].version = version;
     return JSON.stringify(lock, null, 2) + "\n";
   });
+  edit("CITATION.cff", (t) => t.replace(/^(version:\s*")[^"]+(")/m, `$1${version}$2`).replace(/^(date-released:\s*")[^"]+(")/m, `$1${date}$2`));
   edit("CHANGELOG.md", (t) => {
     if (!/^## Unreleased\s*$/m.test(t)) throw new Error('CHANGELOG.md has no "## Unreleased" section');
     return closeUnreleased(t, core(version), date);

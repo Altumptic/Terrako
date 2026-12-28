@@ -14,7 +14,7 @@ An [Altumptic](https://altumptic.com/products/terrako) project · [analysis docu
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Channel](https://img.shields.io/badge/channel-early%200.y.z-orange)](SECURITY.md#supported-versions)
 
-`PSB-C` · `EARLY` · `SIGNED` · `ATTESTED` · `SBOM` · `NO-TELEMETRY` · `LOCAL-FIRST` · `AUDIT:NONE` · `DISCLOSURE:OK` ([what these mean](docs/PSB.md); [standards self-assessment](docs/STANDARDS.md)). `SIGNED` means the checksums are signed (Sigstore); the Windows executables are not Authenticode-signed (see [Limits](#limits)).
+[`PSB-C`](docs/PSB.md) · [`EARLY`](SECURITY.md#supported-versions) · [`SIGNED`](docs/VERIFY.md#2-check-the-signature-on-sha256sums) · [`ATTESTED`](docs/VERIFY.md#3-check-the-build-provenance-optional) · [`SBOM`](docs/VERIFY.md#4-look-at-the-sbom-optional) · [`NO-TELEMETRY`](scripts/smoke-app.mjs) · [`LOCAL-FIRST`](docs/SECURITY-DESIGN.md#network) · [`AUDIT:NONE`](SECURITY.md#audit-status) · [`DISCLOSURE:OK`](https://altumptic.com/security) ([what these mean](docs/PSB.md); [standards self-assessment](docs/STANDARDS.md)). `SIGNED` means the checksums are signed (Sigstore); the Windows executables are not Authenticode-signed (see [Limits](#limits)).
 
 </div>
 
@@ -25,6 +25,8 @@ Terrako (formerly Paranoia) does disassembly, control-flow graphs, decompilation
 **Get started:** download the file for your system from [Releases](https://github.com/Altumptic/Terrako/releases/latest), check it against `SHA256SUMS` ([how](#check-a-download)), then run it. Platform notes are in [Install](#install).
 
 ## Who it is for
+
+Terrako is for software you are allowed to analyse. It is not a tool for getting into systems without permission: it writes no exploits, scans no network and attacks nothing.
 
 - Analysts who work on samples they cannot upload: everything runs and is stored locally, and the only network paths are ones you start yourself ([Privacy](#privacy-and-security)).
 - People who read decompiled code and want to know how far to trust it: pseudocode is executed and compared with the processor (x86-64) or QEMU (the other architectures), and the results, failures included, are in [docs/VERIFICATION.md](docs/VERIFICATION.md).

@@ -5,6 +5,8 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 ## Unreleased
 
 ### Changed
+- Every label on the README is a link to its proof, the README says what Terrako will not do, and a release fails
+  when the README or the site still speaks of an older version.
 - The security design lists every cryptographic algorithm Terrako and its releases depend on, and what has to happen
   before each one that a quantum computer could break is replaced.
 - 2026-12-28: SECURITY.md promises an acknowledgement within 72 hours, and a warning within 24 hours when a flaw
@@ -24,6 +26,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
   patch release) with the same code; an urgent fix may skip it only by saying why and what was tested instead.
 
 ### Fixed
+- The site and `CITATION.cff` still described 0.11.0.
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
 
 ## 0.12.0 — 2026-12-28

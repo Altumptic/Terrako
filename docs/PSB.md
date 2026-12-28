@@ -128,5 +128,5 @@ Closed on 2026-12-28: PSB-EX-4, 7, 8 and 10 (advisories in `minimatch`, `glob` a
 - [ ] Fail-closed behaviour covered (IPC checks, confirmations)
 - [ ] No new telemetry or network access
 - [ ] Limits, exceptions and audit status updated
-- [ ] SECURITY.md contacts valid; `security.txt` not expired (expires 2027-10-23)
+- [ ] SECURITY.md contacts valid; `security.txt` not expired (expires 2027-12-26)
 - [ ] README and release notes match the shipped version and capabilities

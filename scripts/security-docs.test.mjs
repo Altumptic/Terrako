@@ -24,3 +24,9 @@ test("the cryptography table says for every algorithm what post-quantum needs (S
     assert.ok(all.includes(what), `${what} is missing from the table`);
   }
 });
+
+test("the README says what Terrako is for and what it will not do (Strata DES-4)", () => {
+  const who = read("README.md").split("\n## Who it is for\n")[1]?.split("\n## ")[0] ?? "";
+  assert.match(who, /allowed to analyse/);
+  assert.match(who, /not a tool for getting into systems without permission/);
+});

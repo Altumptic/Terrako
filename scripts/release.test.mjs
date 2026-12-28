@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseTag, sections, check, notes, versions, forbiddenWords, closeUnreleased, rcGate, newestRc, tagChanges, parseReleases, securityProblems, VERSION } from "./release.mjs";
+import { parseTag, sections, check, notes, versions, forbiddenWords, closeUnreleased, rcGate, newestRc, tagChanges, parseReleases, securityProblems, docsCurrent, labelLinks, VERSION } from "./release.mjs";
 
 test("tags: release, candidate, and everything else", () => {
   assert.deepEqual(parseTag("v0.10.0"), { version: "0.10.0", rc: null, pre: false });
@@ -168,4 +168,24 @@ test("SECURITY.md never moves a published support date earlier", () => {
     assert.ok(published >= until, `${version}: ${row}`);
   }
   assert.match(security, /Acknowledgement within 72 hours/);
+});
+
+test("the citation file is one of the places the version is kept", () => {
+  assert.ok(versions().some((v) => v.where === "CITATION.cff" && v.version === versions()[0].version));
+});
+
+test("a page that still speaks of an older version fails", () => {
+  const problems = docsCurrent("0.13.0", { "site/index.html": "Version 0.12.0 has no x. Since 0.10.0 it can. version v0.13.0" });
+  assert.deepEqual(problems, ["site/index.html speaks of version 0.12.0; the current one is 0.13.0"]);
+});
+
+test("every README label links to a file and a heading that exist", () => {
+  const files = { "docs/V.md": "# V\n\n## 2. Check the signature on SHA256SUMS\n", "a.mjs": "" };
+  const readFile = (p) => files[p] ?? null;
+  const run = (line) => labelLinks(`intro\n\n${line} ([what these mean](x); y)\n`, readFile);
+  assert.deepEqual(run("[`PSB-C`](a.mjs) · [`SIGNED`](docs/V.md#2-check-the-signature-on-sha256sums) · [`AUDIT:NONE`](https://example.com)"), []);
+  assert.match(run("[`PSB-C`](a.mjs) · `SIGNED`").join(), /`SIGNED` does not link/);
+  assert.match(run("[`PSB-C`](gone.md)").join(), /gone\.md, which does not exist/);
+  assert.match(run("[`PSB-C`](docs/V.md#gone)").join(), /has no such heading/);
+  assert.match(labelLinks("no labels", readFile).join(), /no line of labels/);
 });
