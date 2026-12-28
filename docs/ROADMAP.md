@@ -1,17 +1,115 @@
 # Roadmap
 
-Terrako is becoming a local workbench for reverse engineering: it explains what a program does and what it is made of, points at places that may be vulnerable, and lets an AI agent work on the same file as the analyst, with the analyst in control. It is for people who cannot upload their samples anywhere: incident responders, malware analysts, security engineers.
+Terrako is a local workbench for reverse engineering from Altumptic. It explains what a program does and what it is made of, points at places that may be vulnerable, and lets an AI agent work on the same file as the analyst, with the analyst in control. It is for people who cannot upload their samples anywhere.
 
-This page lists what works today and what comes next. Components that are reused instead of written here, and their licences, are in [REUSE.md](REUSE.md).
+The same list in Ukrainian: [ROADMAP.uk.md](ROADMAP.uk.md). Components reused instead of written here: [REUSE.md](REUSE.md).
 
 ## Principles
 
-1. **Safe on hostile files.** Crashes and hangs on bad input come before any feature ([FUZZING.md](FUZZING.md)). Text taken from a sample (strings, symbol names, paths) is untrusted input, for the interface and for a model.
+1. **Safe on hostile files.** Crashes and hangs on bad input come before any feature ([FUZZING.md](FUZZING.md)). Text taken from a sample is untrusted input, for the interface and for a model.
 2. **Every claim has evidence.** A capability, a finding or a sentence in a report points at the address it comes from. A guess is labelled as a guess.
-3. **The model proposes, the engine checks.** AI never adds facts to the analysis on its own, and what it changes can be seen and undone.
-4. **Offline unless asked.** No telemetry, no background network traffic. Anything that leaves the machine is the user's action, can be redacted and is written to a ledger ([PRIVACY.md](PRIVACY.md)).
-5. **Reuse before writing.** A maintained component with a compatible licence beats new code. GPL and AGPL code is never linked or bundled.
-6. **Measured, not asserted.** Accuracy claims come from a reproducible run with the failures included ([BENCHMARK.md](BENCHMARK.md)).
+3. **The model proposes, the analyst decides.** AI is off until it is turned on, changes nothing without a yes, and what it changes can be undone.
+4. **Offline unless asked.** No accounts, no telemetry, no background network traffic. What leaves the machine is the user's action, can be redacted and is written to a ledger ([PRIVACY.md](PRIVACY.md)).
+5. **Two languages:** English and Ukrainian.
+6. **Reuse before writing.** A maintained component with a compatible licence beats new code. GPL and AGPL code is never linked or bundled.
+7. **Measured, not asserted** ([BENCHMARK.md](BENCHMARK.md), [VERIFICATION.md](VERIFICATION.md)).
+
+## The plan
+
+✅ done · 🟡 partly · ⏳ not yet. A step is done when its check passes on CI.
+
+### 1. Altumptic foundation
+
+| | Step | Done when |
+| --- | --- | --- |
+| 🟡 | New logo everywhere, real screenshots taken again | Every picture of the app in the repository is a capture of this version |
+| ⏳ | [Strata 1.2](https://altumptic.com/docs/strata-1-2): signed tags, immutable releases, a week as a public candidate, a week's wait for new dependencies | [PSB.md](PSB.md) claims 1.2 with the date and every exception with its expiry |
+| ✅ | No accounts, no telemetry | |
+| 🟡 | Isolation and security: close the Strata exceptions | No exception left that code can close |
+| ⏳ | Speed: limits for start-up and for opening files | CI fails when a limit is passed |
+
+### 2. Look and comfort
+
+| | Step | Done when |
+| --- | --- | --- |
+| 🟡 | Six themes: light, dark, two high-contrast, vyshyvanka, vyshyvanka night | The contrast test passes for all six |
+| 🟡 | Two languages, English and Ukrainian | Both dictionaries have the same keys; tutorials, glossary and reports exist in both |
+| ⏳ | Embroidery in the interface, never under code | Visible in the frame of the welcome screen, dividers, loading and empty states |
+| ⏳ | An embroidered signature for every file, from its SHA-256 | The same file gives the same square here and on altumptic.com/stitch |
+| ⏳ | An embroidered QR code in reports | A QR reader reads it back in a test |
+| ⏳ | An animated welcome screen | It can be skipped, and reduced motion switches it off |
+| ⏳ | A local profile: nickname and icon | Stored on this machine only |
+| 🟡 | Deep settings: panels, keyboard shortcuts, code colours, profiles | A profile can be saved, loaded and reset |
+| ⏳ | Tutorials and explanations of the terms | A guided first analysis on a sample that ships with the app |
+
+### 3. AI
+
+| | Step | Done when |
+| --- | --- | --- |
+| ✅ | Any model, hosted or local | |
+| ⏳ | The assistant uses the analysis tools itself | A question about the whole file is answered from tool calls, shown to the user |
+| ⏳ | An outside agent works in the open app (MCP) | A rename made by the agent appears in the app and can be undone |
+| ⏳ | A terminal for `claude`, `codex` and others | It opens on the three systems, off until turned on, already pointed at Terrako's MCP server |
+| 🟡 | Changes only with a yes, undo, a ledger of what was sent | A test hides an instruction in a sample and nothing changes |
+
+### 4. Understanding a program
+
+| | Step | Done when |
+| --- | --- | --- |
+| 🟡 | What it is made of: compiler, libraries, versions, resources | Libraries with versions found on a sample set, exported as an SBOM |
+| 🟡 | What it can do: network, files, encryption, autostart | Each ability points at the code or data it comes from |
+| ⏳ | A verdict: what the program is for, what is suspicious and why | Every line has evidence; it is never a bare "safe" or "malicious" |
+| ⏳ | How it works: structure and flow, with export | A module map built from the call graph |
+| ⏳ | A report in English or Ukrainian, with the signature and the QR code | Markdown and HTML, every statement linked to an address |
+
+### 5. Weaknesses
+
+| | Step | Done when |
+| --- | --- | --- |
+| ✅ | Protections of the file (ASLR, DEP, CFG and others) | |
+| ⏳ | Dangerous places in the code, with the address and the evidence | Measured on compiled test programs: found and missed both listed |
+| ⏳ | Known vulnerabilities (CVE) of the libraries | OSV data downloaded only when asked |
+| ⏳ | Triage of a finding with AI | Arguments for and against, with addresses |
+
+### 6. Live analysis
+
+| | Step | Done when |
+| --- | --- | --- |
+| ✅ | Debugger: Windows, Linux, remote over GDB | |
+| ⏳ | Watching calls, files and network traffic while the program runs | A log of the calls with their arguments |
+| ⏳ | Trying whether it runs, only in an isolated environment | Without a sandbox it refuses to run the sample |
+| ⏳ | Linking recorded traffic to the code (HAR) | Each address leads to the function that uses it |
+
+### 7. Git, if wanted
+
+| | Step | Done when |
+| --- | --- | --- |
+| 🟡 | Export of the knowledge base (the command line has it; add it to the app) | |
+| ⏳ | Uses the Git installed on the machine; everything else works without it | |
+
+### 8. More formats
+
+| | Step | Done when |
+| --- | --- | --- |
+| ⏳ | APK and Java | Code shown through [jadx](https://github.com/skylot/jadx), installed by the user |
+| ⏳ | .NET | Through [ILSpy](https://github.com/icsharpcode/ILSpy) |
+| ⏳ | Packers | Through [Detect It Easy](https://github.com/horsicq/Detect-It-Easy) |
+
+### Version 1.0
+
+Needs the owner: an independent security audit, paid certificates for Windows and macOS, a promise of stable file formats.
+
+## Engine quality, alongside everything
+
+- Widen what the x86-64 comparison generates (`rol`, `adc`, string instructions, 8-bit shifts, calls, stack variables, jump tables) and fix what it finds
+- Signatures against symbols on Go, Rust and clang binaries (target: 90 % right); a corpus of clang, Rust, MSVC and Mach-O binaries on CI
+- 32-bit PE: "SafeSEH" is reported whenever a load configuration exists; read the handler table instead
+- Base-address guess and Cortex-M logic measured on real firmware; function memory on more version pairs
+- Mach-O, stripped C++ and a malware corpus (as hashes) in the benchmark
+- COFF and OMF object files, NE and LE; MIPS jump tables reached through `$gp`
+- Debuggers for Linux 32-bit, ARM32 and macOS; plugin panels and a gallery; referenced-function signature checks; a screen-reader audit; Flathub
+
+What exactly is left in the older items: [OPEN-WORK.md](OPEN-WORK.md). Released versions: [CHANGELOG](../CHANGELOG.md).
 
 ## What works today
 
@@ -42,7 +140,7 @@ This page lists what works today and what comes next. Components that are reused
 | Pseudocode, x86/x64 | 🟡 | Typed variables, API constants, loops and `switch`, struct member access, types across calls. The default C view is built from SSA (C·SSA: `if`/`else`, loops, `switch` with case bodies, types you set, struct members, API constants); the line-based C view stays one click away |
 | Pseudocode, ARM32 and Thumb-2 | 🟡 | Experimental, same engine as AArch64 (AAPCS). Conditional instructions and `it` blocks are values. Compared with QEMU on random and on gcc-compiled functions ([VERIFICATION.md](VERIFICATION.md)); scalar VFP (single and double: arithmetic, loads and stores, conversions, compares, `vpush`/`vpop`) is lifted and compared with QEMU on random gcc-compiled `float`/`double` functions ([VERIFICATION.md](VERIFICATION.md#floating-point)); NEON stays text; not compared with real firmware |
 | Pseudocode, RISC-V, MIPS, PowerPC | 🟡 | Experimental, same engine. Compared with QEMU on gcc-compiled functions: RISC-V 64, MIPS in both byte orders, PowerPC 32 and PowerPC 64 little-endian. Scalar floating point is lifted (single and double: arithmetic, loads and stores, compares and the branches on them, conversions between precisions, calls with float arguments and results) , unit-tested and compared with QEMU on random gcc-compiled `float`/`double` functions ([VERIFICATION.md](VERIFICATION.md#floating-point)); PowerPC integer/float conversions and RISC-V `fmadd` stay text. Jump tables as gcc writes them (not MIPS `$gp`-relative ones), imported functions often unnamed on MIPS and RISC-V |
-| Pseudocode, AArch64 | 🟡 | Experimental, built from the SSA form. Types come from the prototypes of called libc and WinAPI functions and from the types you set (`Y`: signature, declaration, `->field`), and they follow calls (a caller's typed argument types the callee's parameter, a callee's result type types the variable that stores it). Compared with QEMU on 60 000 random functions of the supported instructions ([VERIFICATION.md](VERIFICATION.md#aarch64)). Scalar floating point is lifted and compared with QEMU on random gcc-compiled `float`/`double` functions ([VERIFICATION.md](VERIFICATION.md#floating-point)); vectors, half precision and fused multiply-add stay text |
+| Pseudocode, AArch64 | 🟡 | Experimental, built from the SSA form. Types come from the prototypes of called libc and WinAPI functions and from the types you set (`Y`: signature, declaration, `->field`), and they follow calls (a caller's typed argument types the callee's parameter, a callee's result type types the variable that stores it). Compared with QEMU on 60 000 random functions of the supported instructions ([VERIFICATION.md](VERIFICATION.md#aarch64)). Scalar floating point is lifted and compared with QEMU on random gcc-compiled `float`/`double` functions ([VERIFICATION.md](VERIFICATION.md#floating-point)); half precision, whole-register vector operations and fused multiply-add are lifted, operations on parts of a vector register stay text ([OPEN-WORK.md](OPEN-WORK.md)) |
 | Operand display (`H` `R` `B` `M`) | ✅ | Windows and POSIX enums applied to API arguments |
 | Local types, structs, enums | ✅ | C declarations; apply a struct to data |
 | Stack frames | ✅ | Same names as the pseudocode |
@@ -61,91 +159,6 @@ This page lists what works today and what comes next. Components that are reused
 | IDC export, undo/redo | ✅ | |
 | Triage first screen | ✅ | Shown immediately in Overview on open (and via `paranoia triage`): toolchain/language, packer verdict, code breakdown, suspicious API clusters, top user functions and top referenced strings |
 | Collaboration | 🟡 | Local-first git export/import for the knowledge base (`paranoia memory sync-export` / `sync-import`, per-function merge) and per-binary workspace annotations (`paranoia workspace export` / `import`) |
-
-### Not there yet
-
-- No vulnerability findings: only the list of compiler and linker protections, and a per-function question to the assistant.
-- Capabilities come from a fixed list of import names; statically linked and runtime-resolved calls are missed.
-- No identification of third-party libraries and their versions, no SBOM of the analysed file.
-- The in-app assistant is one request and one reply: it cannot use the engine's tools.
-- An outside agent cannot work in the open app: the workspace is locked while the app runs.
-- No terminal, no web traffic, no .NET, Java or Android code.
-
-## Next
-
-Milestones are in order. Version numbers are targets. A step counts as done when its check passes on CI.
-
-### 0.12.x: ground work
-
-- [ ] Toolchain: move CI from Rust 1.94.1 to a version that builds the components below (capa-rs needs 1.95)
-- [ ] Before 31 January 2027: fix or renew the dependency-audit exceptions that expire then ([PSB.md](PSB.md))
-- [ ] 32-bit PE: "SafeSEH" is reported whenever a load configuration exists; read the handler table instead
-- [ ] Widen what the x86-64 comparison generates (`rol`, `adc`, string instructions, 8-bit shifts, calls, stack variables, jump tables) and fix what it finds
-- [ ] Check signatures against symbols on Go, Rust and clang binaries (target: 90 % right)
-- [ ] A corpus of clang, Rust, MSVC and Mach-O binaries on CI
-
-### 0.13: understand a program
-
-- [ ] Capability rules: compare capa-rs with capa on a sample set, then run capa-rules in the engine, or capa as an external tool if the port falls short
-- [ ] YARA-X scanning, with rules chosen by their licence
-- [ ] Third-party libraries and versions, from version strings and function signatures; export as a CycloneDX SBOM
-- [ ] PE resources, version information and overlay
-- [ ] Program map: functions grouped into parts by the call graph and their capabilities
-- [ ] "How this program works": a report (Markdown, HTML) built from the analysis, every statement linked to an address; a model may reword it, not add to it
-
-Done when: the report is produced for the walkthrough's programs and three larger ones, and the difference from capa on the sample set is published.
-
-### 0.14: work with an agent
-
-- [ ] MCP server attached to the running app: the agent and the analyst see the same names and comments; agent changes are marked, can be undone and go to the ledger
-- [ ] MCP tools: paging, batches with an error per item, resources and prompts, capabilities and findings; patching and scripts only behind their own switch
-- [ ] A terminal in the app (xterm.js, node-pty) where the user runs their own agent CLI, already pointed at Terrako's MCP server; off until turned on, and its working folder is never the sample's folder
-- [ ] In-app assistant: streaming, and a tool loop over read-only engine tools, for local and hosted models
-- [ ] Tests with samples whose strings try to instruct the model: no change to the analysis without the analyst's approval
-- [ ] Later: an Agent Client Protocol panel for structured chat and approvals
-
-The terminal changes the trust model, so [SECURITY-DESIGN.md](SECURITY-DESIGN.md) is updated before any of its code.
-
-Done when: an agent started in the terminal explains a function and renames it in the open app, on Windows, Linux and macOS.
-
-### 0.15: find weaknesses
-
-- [ ] One model for a finding (address, evidence, CWE, confidence, state), a panel, SARIF export
-- [ ] Checks on the SSA form: unbounded copies, non-constant format strings, commands built from strings, unchecked allocation sizes
-- [ ] Known vulnerabilities of identified libraries, from OSV data downloaded only when the user asks
-- [ ] Assistant triage of a finding: arguments for and against with addresses; it stays a candidate until reproduced
-- [ ] Measured on the NIST Juliet test suite compiled to binaries: precision and recall published, misses listed
-- [ ] Later: flows from input to dangerous call across functions; emulation (icicle-emu, after a trial); fuzzing harness export; dynamic instrumentation (Frida), opt-in
-
-Done when: the Juliet numbers are in the repository and every finding in the app opens the code that caused it.
-
-### 0.16: more formats, through tools the user installs
-
-- [ ] One adapter for external tools: find, check the version, run after confirmation, read the result
-- [ ] Detect It Easy (packers, compilers), jadx (Java, APK), ILSpy (.NET), FLOSS (obfuscated strings)
-
-Done when: opening an APK or a .NET assembly shows its code through the adapter, and says which tool to install when it is missing.
-
-### 0.17: programs and their network traffic
-
-- [ ] Import HAR files (browser developer tools, mitmproxy, agent capture tools) and list the endpoints
-- [ ] Link each URL, host and header to the strings and functions of the binary that use them
-- [ ] A guide for using browser and capture tools from the terminal with an agent, with their telemetry off and what each sends to the model
-- [ ] Later: a capture window of our own, isolated from the app and off by default
-
-Done when: for a sample client program and its recorded traffic, each endpoint leads to the function that calls it.
-
-### Towards 1.0
-
-- Stable file formats, command line, MCP and query interfaces
-- Signed packages: Windows Authenticode and macOS notarisation (both need paid certificates), Flathub
-- A screen-reader audit and an independent security audit
-- Base-address guess and Cortex-M logic measured on real firmware; function memory measured on more version pairs
-- Mach-O, stripped C++ and a malware corpus (as hashes) in the benchmark
-- Debuggers for Linux 32-bit, ARM32 and macOS; plugin panels and a gallery; referenced-function signature checks
-- COFF and OMF object files, NE and LE executables; MIPS jump tables reached through `$gp`
-
-What exactly is left in the older items, and who can do it: [OPEN-WORK.md](OPEN-WORK.md). Versions already released are described in the [CHANGELOG](../CHANGELOG.md).
 
 ## Editions
 
