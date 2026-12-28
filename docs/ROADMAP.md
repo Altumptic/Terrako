@@ -1,22 +1,17 @@
 # Roadmap
 
-The goal is to cover the everyday IDA Pro workflow in an open tool that runs entirely on your machine. This page lists what works today and what comes next.
+Terrako is becoming a local workbench for reverse engineering: it explains what a program does and what it is made of, points at places that may be vulnerable, and lets an AI agent work on the same file as the analyst, with the analyst in control. It is for people who cannot upload their samples anywhere: incident responders, malware analysts, security engineers.
 
-## Direction
+This page lists what works today and what comes next. Components that are reused instead of written here, and their licences, are in [REUSE.md](REUSE.md).
 
-Terrako is aimed at people who analyse files they're not allowed to upload anywhere: incident responders, malware analysts, security engineers. That means it has to work offline, be quick, and be safe to point at hostile files. Work done on one sample should not be lost on the next: function memory carries names, comments and now the struct types their variables need to new versions and related samples, from a database that stays on the analyst's machine. It also means that when an AI agent helps with the analysis, the analyst decides what the agent sees and can show afterwards what it saw. That's what `--redact-strings`, `--redact-ips` and `--ledger` in [MCP.md](MCP.md) are for, and the in-app assistant follows the same rule: it can hide the file's strings and IP-like numbers from the model and records what it sent in a local disclosure ledger ([ASSISTANT.md](ASSISTANT.md)).
+## Principles
 
-We don't try to match IDA or Ghidra on the number of architectures. The decompiler covers the seven families Terrako disassembles, from one SSA form and one C writer, and each is compared with running code before it is called done.
-
-Claims on this page are measured, not asserted: a reproducible benchmark compares the decompiler, symbol recovery and call-name agreement with Ghidra on real binaries, and commits the raw results and the failures ([BENCHMARK.md](BENCHMARK.md)).
-
-When two things compete, they're done in this order:
-
-1. crashes or hangs on bad input (coverage-guided fuzzing in CI: [FUZZING.md](FUZZING.md))
-2. readable pseudocode on x86/x64, AArch64 and Thumb-2
-3. the agent interface and scripting
-4. Linux and macOS packages
-5. firmware, remote debugging, more architectures
+1. **Safe on hostile files.** Crashes and hangs on bad input come before any feature ([FUZZING.md](FUZZING.md)). Text taken from a sample (strings, symbol names, paths) is untrusted input, for the interface and for a model.
+2. **Every claim has evidence.** A capability, a finding or a sentence in a report points at the address it comes from. A guess is labelled as a guess.
+3. **The model proposes, the engine checks.** AI never adds facts to the analysis on its own, and what it changes can be seen and undone.
+4. **Offline unless asked.** No telemetry, no background network traffic. Anything that leaves the machine is the user's action, can be redacted and is written to a ledger ([PRIVACY.md](PRIVACY.md)).
+5. **Reuse before writing.** A maintained component with a compatible licence beats new code. GPL and AGPL code is never linked or bundled.
+6. **Measured, not asserted.** Accuracy claims come from a reproducible run with the failures included ([BENCHMARK.md](BENCHMARK.md)).
 
 ## What works today
 
@@ -47,7 +42,7 @@ When two things compete, they're done in this order:
 | Pseudocode, x86/x64 | 🟡 | Typed variables, API constants, loops and `switch`, struct member access, types across calls. The default C view is built from SSA (C·SSA: `if`/`else`, loops, `switch` with case bodies, types you set, struct members, API constants); the line-based C view stays one click away |
 | Pseudocode, ARM32 and Thumb-2 | 🟡 | Experimental, same engine as AArch64 (AAPCS). Conditional instructions and `it` blocks are values. Compared with QEMU on random and on gcc-compiled functions ([VERIFICATION.md](VERIFICATION.md)); scalar VFP (single and double: arithmetic, loads and stores, conversions, compares, `vpush`/`vpop`) is lifted and compared with QEMU on random gcc-compiled `float`/`double` functions ([VERIFICATION.md](VERIFICATION.md#floating-point)); NEON stays text; not compared with real firmware |
 | Pseudocode, RISC-V, MIPS, PowerPC | 🟡 | Experimental, same engine. Compared with QEMU on gcc-compiled functions: RISC-V 64, MIPS in both byte orders, PowerPC 32 and PowerPC 64 little-endian. Scalar floating point is lifted (single and double: arithmetic, loads and stores, compares and the branches on them, conversions between precisions, calls with float arguments and results) , unit-tested and compared with QEMU on random gcc-compiled `float`/`double` functions ([VERIFICATION.md](VERIFICATION.md#floating-point)); PowerPC integer/float conversions and RISC-V `fmadd` stay text. Jump tables as gcc writes them (not MIPS `$gp`-relative ones), imported functions often unnamed on MIPS and RISC-V |
-| Pseudocode, AArch64 | 🟡 | Experimental, built from the SSA form. Types come from the prototypes of called libc and WinAPI functions and from the types you set (`Y`: signature, declaration, `->field`), and they follow calls (a caller's typed argument types the callee's parameter, a callee's result type types the variable that stores it). Compared with QEMU on 60 000 random functions of the supported instructions ([VERIFICATION.md](VERIFICATION.md#aarch64)) |
+| Pseudocode, AArch64 | 🟡 | Experimental, built from the SSA form. Types come from the prototypes of called libc and WinAPI functions and from the types you set (`Y`: signature, declaration, `->field`), and they follow calls (a caller's typed argument types the callee's parameter, a callee's result type types the variable that stores it). Compared with QEMU on 60 000 random functions of the supported instructions ([VERIFICATION.md](VERIFICATION.md#aarch64)). Scalar floating point is lifted and compared with QEMU on random gcc-compiled `float`/`double` functions ([VERIFICATION.md](VERIFICATION.md#floating-point)); vectors, half precision and fused multiply-add stay text |
 | Operand display (`H` `R` `B` `M`) | ✅ | Windows and POSIX enums applied to API arguments |
 | Local types, structs, enums | ✅ | C declarations; apply a struct to data |
 | Stack frames | ✅ | Same names as the pseudocode |
@@ -67,103 +62,90 @@ When two things compete, they're done in this order:
 | Triage first screen | ✅ | Shown immediately in Overview on open (and via `paranoia triage`): toolchain/language, packer verdict, code breakdown, suspicious API clusters, top user functions and top referenced strings |
 | Collaboration | 🟡 | Local-first git export/import for the knowledge base (`paranoia memory sync-export` / `sync-import`, per-function merge) and per-binary workspace annotations (`paranoia workspace export` / `import`) |
 
+### Not there yet
+
+- No vulnerability findings: only the list of compiler and linker protections, and a per-function question to the assistant.
+- Capabilities come from a fixed list of import names; statically linked and runtime-resolved calls are missed.
+- No identification of third-party libraries and their versions, no SBOM of the analysed file.
+- The in-app assistant is one request and one reply: it cannot use the engine's tools.
+- An outside agent cannot work in the open app: the workspace is locked while the app runs.
+- No terminal, no web traffic, no .NET, Java or Android code.
+
 ## Next
 
-Version numbers are targets. A step counts as done when its check passes on CI.
+Milestones are in order. Version numbers are targets. A step counts as done when its check passes on CI.
 
-### 0.8: agent interface and function memory (released)
+### 0.12.x: ground work
 
-- [x] `paranoia mcp` with redaction, disclosure log, `triage` and `--workspace`
-- [x] `paranoia ledger` checks a disclosure log
-- [x] The CLI is part of the release, for Windows, Linux and macOS
-- [x] Try the AI assistant against a real local model server and write down what works ([ASSISTANT.md](ASSISTANT.md))
-- [x] Function memory: binary diff and a local knowledge base ([FUNCTION-MEMORY.md](FUNCTION-MEMORY.md))
-- [x] Go's function table; `paranoia query` for other tools ([QUERY.md](QUERY.md)), used by the REA provider
-
-Moved to the next releases: redaction of symbol and function names on request. Strings and numbers that look like IP addresses are redacted now, in both the MCP server and the in-app assistant, with a disclosure log for each.
-
-### 0.9: every platform, benchmark, 32-bit PE (released)
-
-- [x] Desktop app for Windows, Linux (x64, ARM64) and macOS (ARM64, x64), built and smoke-tested by CI ([SIGNING.md](SIGNING.md) for what is not signed)
-- [x] Reproducible benchmark against Ghidra, and the gaps it found closed: PE COFF symbols, 32-bit PE function discovery ([BENCHMARK.md](BENCHMARK.md))
-- [x] Built-in signature packs, privacy for agents and the assistant, function memory with struct types
-
-### 0.10: AArch64 decompiler
-
-- [x] Lift AArch64 into the SSA form (arithmetic, moves, shifts, loads/stores, branches, calls)
-- [x] C, C·SSA and SSA views for AArch64. On two Go binaries, 5 700 of 5 720 functions call the same functions as the listing
+- [ ] Toolchain: move CI from Rust 1.94.1 to a version that builds the components below (capa-rs needs 1.95)
+- [ ] Before 31 January 2027: fix or renew the dependency-audit exceptions that expire then ([PSB.md](PSB.md))
+- [ ] 32-bit PE: "SafeSEH" is reported whenever a load configuration exists; read the handler table instead
+- [ ] Widen what the x86-64 comparison generates (`rol`, `adc`, string instructions, 8-bit shifts, calls, stack variables, jump tables) and fix what it finds
 - [ ] Check signatures against symbols on Go, Rust and clang binaries (target: 90 % right)
-- [x] Types from the prototypes of called functions: argument counts, `void` results, parameter and variable types (C·SSA on x64 and AArch64)
-- [x] Plugin hotkeys and event hooks (`open`, `rename`), trusted versions only ([PLUGINS.md](PLUGINS.md))
-- [x] Assistant: follow-up chat about a function, and Name many functions… with review before anything is renamed ([ASSISTANT.md](ASSISTANT.md))
-- [x] Variable types you set (`Y`) apply to AArch64 pseudocode, travel with function memory, and flow from caller to callee across calls
-- [x] More prototypes: 146 for POSIX/bionic, Objective-C runtime, libdispatch, Core Foundation, Mach, Security, IOKit, dyld and Android (log, properties, assets, native window, JNI entry points)
-- [ ] A corpus of clang and Rust arm64 binaries on CI
-- [x] C·SSA recovers `else` (nested too), `while`, `do … while` and `for`, and writes a jump table as `switch (index)`, moving the blocks its cases name inside the `case`s when they form a run after the switch (27 of the 31 real switches measured; a case whose block is elsewhere keeps its `goto`, and fall-through still works); well-formedness (balanced braces, every `goto` has its label, no unused label) is checked on 3 393 real functions from three files (762 have an `else`), and all 31 functions whose jump table the line-based pseudocode finds get a `switch` in C·SSA too
-- [x] A comparison of x86-64 pseudocode with the processor itself ([VERIFICATION.md](VERIFICATION.md#x86-64)); C·SSA agrees on 20 000 random functions
-- [x] The line-based C view (now the second view) is labelled as less exact: it agrees with the processor on only 2 % of the random functions and 96 % cannot be compared (it ignores operand widths and partial registers), and its tooltip says so and points to C·SSA
-- [ ] Widen what the comparison generates (`rol`, `adc`, string instructions, 8-bit shifts, calls, stack variables, jump tables) and fix what it finds
-- [x] C·SSA declares 32-bit variables `uint32_t` (step 1 of the plan below); further cast reduction needs signedness recovery (`int` vs `unsigned`)
-- [x] The QEMU comparison for AArch64 (64-bit and 32-bit forms; 60 000 random functions agree, see [VERIFICATION.md](VERIFICATION.md#aarch64))
-- [x] Accessibility: a high-contrast theme with an automated contrast test, and a static lint of accessible names, labels and dialog semantics that CI runs ([PRIVACY.md](PRIVACY.md#accessibility))
-- [x] Interface language: the language of the system at first (Ukrainian, otherwise English), changed with Мова / Language in the preferences; both dictionaries have the same keys, checked by a test. Documentation and the engine output stay English
-- [ ] Accessibility, still open: a screen-reader audit (the lint is static; it is not a screen-reader test)
-- [x] Make C·SSA the default on x86/x64: (1) 32-bit variables are `uint32_t` (signedness still open); (2) it applies the prototype and variable types you set and struct member access; (3) API constants; (4) `case` bodies inside the `switch` instead of `goto`s; (5) the app opens it first, and the line-based C view stays one click away
+- [ ] A corpus of clang, Rust, MSVC and Mach-O binaries on CI
 
-What is left, who can do it and how to tell it is done: [OPEN-WORK.md](OPEN-WORK.md).
+### 0.13: understand a program
 
-### 0.11: Linux and macOS packaging
+- [ ] Capability rules: compare capa-rs with capa on a sample set, then run capa-rules in the engine, or capa as an external tool if the port falls short
+- [ ] YARA-X scanning, with rules chosen by their licence
+- [ ] Third-party libraries and versions, from version strings and function signatures; export as a CycloneDX SBOM
+- [ ] PE resources, version information and overlay
+- [ ] Program map: functions grouped into parts by the call graph and their capabilities
+- [ ] "How this program works": a report (Markdown, HTML) built from the analysis, every statement linked to an address; a model may reword it, not add to it
 
-- [x] AppImage and `.deb` built by CI for x64 and ARM64 (since 0.9.0); Sigstore-signed checksums and attestations cover them
-- [x] Flatpak manifest (no network or home access by default) and a generator that fills it from a release's SHA256SUMS ([packaging/flatpak](../packaging/flatpak/README.md)); not yet built with `flatpak-builder` or submitted to Flathub
-- [x] Build the Flatpak with `flatpak-builder`: CI does it from the newest final release (x86-64) and runs the engine in the sandbox
-- [x] The window opens inside the sandbox: CI starts the built Flatpak under a virtual display, waits for the window and keeps a screenshot (artifact `flatpak-window`)
-- [ ] Submit to Flathub (a pull request from the owner's account; steps in [OPEN-WORK.md](OPEN-WORK.md))
-- [x] macOS `.dmg` and `.zip` for arm64 and x64, ad-hoc signed (since 0.9.0)
-- [ ] macOS notarisation. This needs a paid Apple Developer ID, so it waits until there is one. Signing and notarisation are already wired behind the secrets in [SIGNING.md](SIGNING.md)
-- [x] CLI builds for Linux and macOS (since 0.8.0)
+Done when: the report is produced for the walkthrough's programs and three larger ones, and the difference from capa on the sample set is published.
 
-### 0.12: firmware and raw images
+### 0.14: work with an agent
 
-- [x] Raw loader: pick the architecture, byte order and base address (`--arch`, `--base`, `--entry`, `--big-endian`; a dialog in the app)
-- [x] Intel HEX and Motorola S-record, checksums verified
-- [x] Cortex-M vector table: handlers become named functions automatically
-- [x] Guess the base address of a raw image: from the Cortex-M vector table, or from pointers to strings (a heuristic, [FIRMWARE.md](FIRMWARE.md))
-- [x] Guess the CPU of other raw images from machine-code patterns (36 of 37 real files right, none wrong; MIPS, PowerPC, RISC-V, ARM and Thumb only on synthetic data)
-- [x] Function discovery in raw x86-64, AArch64, ARM and Thumb images: 94.8–99.8 % of the functions on six of the seven dumps measured (x86-64 and AArch64), 63.7 % on MinGW Rust ([FIRMWARE.md](FIRMWARE.md))
-- [ ] Measure the base-address guess and the Cortex-M logic on real firmware images
-- [x] Thumb-2 pseudocode, experimental, built from the SSA form like AArch64's (unmodelled instructions stay as text; single assignments in `it` blocks became conditional values in December 2026). Checked by executing it against QEMU's Cortex-M model: 40 000 random functions of the supported instructions agree ([VERIFICATION.md](VERIFICATION.md)); not yet compared with real firmware source ([FIRMWARE.md](FIRMWARE.md))
-- [x] SVD files: peripheral and register names in ARM / Thumb listings ([FIRMWARE.md](FIRMWARE.md)); tested on a hand-written file, not yet on vendors' files
-- [x] Named memory regions (yours, plus the Cortex-M map), the Cortex-M system registers, and SVD bit-field names in the Inspector
+- [ ] MCP server attached to the running app: the agent and the analyst see the same names and comments; agent changes are marked, can be undone and go to the ledger
+- [ ] MCP tools: paging, batches with an error per item, resources and prompts, capabilities and findings; patching and scripts only behind their own switch
+- [ ] A terminal in the app (xterm.js, node-pty) where the user runs their own agent CLI, already pointed at Terrako's MCP server; off until turned on, and its working folder is never the sample's folder
+- [ ] In-app assistant: streaming, and a tool loop over read-only engine tools, for local and hosted models
+- [ ] Tests with samples whose strings try to instruct the model: no change to the analysis without the analyst's approval
+- [ ] Later: an Agent Client Protocol panel for structured chat and approvals
 
-### 0.13: remote debugging
+The terminal changes the trust model, so [SECURITY-DESIGN.md](SECURITY-DESIGN.md) is updated before any of its code.
 
-- [x] GDB remote protocol client: `gdbserver` and QEMU's gdbstub, register layout from `target.xml`, breakpoints, step, step over ([REMOTE-DEBUGGING.md](REMOTE-DEBUGGING.md)); tested against a fake server in CI and by hand against a real `gdbserver` (x86-64) and QEMU (Cortex-M); other servers untested
-- [x] The first socket the engine opens: only when the user asks, confirmed in a native dialog (host and port, a stronger warning for another machine), validated by the main process, documented in SECURITY-DESIGN before shipping
+Done when: an agent started in the terminal explains a function and renames it in the open app, on Windows, Linux and macOS.
 
-### Function memory, next steps
+### 0.15: find weaknesses
 
-- [x] Recognise C runtime and standard library functions from a database built from debug builds — built in: MSVC x64 static CRT, Rust std and musl libc packs, 828 KiB in total, recorded with measured recognition in `sigs/manifest.json` and rebuilt by CI ([SIGNATURES.md](SIGNATURES.md))
-- [ ] Measure on more pairs: real version updates of open-source programs, clang and MSVC builds
-- [x] Carry struct types along with names: a remembered function brings the Local Types declarations its typed variables need, merged on recall without overwriting a type the file already defines
-- [x] Function prototypes: a user-set signature (`Y` on a function, or Edit → Function prototype…) rewrites the pseudocode signature, names and types the parameters, and is carried by function memory
+- [ ] One model for a finding (address, evidence, CWE, confidence, state), a panel, SARIF export
+- [ ] Checks on the SSA form: unbounded copies, non-constant format strings, commands built from strings, unchecked allocation sizes
+- [ ] Known vulnerabilities of identified libraries, from OSV data downloaded only when the user asks
+- [ ] Assistant triage of a finding: arguments for and against with addresses; it stays a candidate until reproduced
+- [ ] Measured on the NIST Juliet test suite compiled to binaries: precision and recall published, misses listed
+- [ ] Later: flows from input to dangerous call across functions; emulation (icicle-emu, after a trial); fuzzing harness export; dynamic instrumentation (Frida), opt-in
 
-### Benchmark follow-ups
+Done when: the Juliet numbers are in the repository and every finding in the app opens the code that caused it.
 
-The first published run names its own weaknesses ([BENCHMARK.md](BENCHMARK.md)); these are the concrete follow-ups, in order:
+### 0.16: more formats, through tools the user installs
 
-- [x] Import the COFF symbol table that GNU ld leaves in PE images: GNU-linked Rust PE naming went from 5.6 % to 84.2 % (Ghidra 83.7 % on the same files)
-- [x] 32-bit PE function discovery: a scan for prologues and relocation targets takes `comctl32` from 380 to 1 913 functions (Ghidra 1 883) and agrees with Ghidra on five system DLLs at about 98 % both ways
-- [x] A correctness metric for decompiled C: x86-64 C·SSA is executed against the processor on hand-made functions and on gcc's output for nine targets (810 000 compiled functions, 0 mismatches, 1.5 % not comparable; [VERIFICATION.md](VERIFICATION.md#compiler-output-gcc)). Still open: other compilers (clang, MSVC), floating point and calls
-- [x] A second, ELF-only corpus on Linux: 11 files (Go, Rust, Ubuntu system programs), with the fixes it led to ([BENCHMARK.md](BENCHMARK.md#second-run-an-elf-corpus-on-linux-23-december-2026))
-- [ ] Mach-O and stripped C++ in the corpus, and a malware corpus published as hashes
+- [ ] One adapter for external tools: find, check the version, run after confirmation, read the result
+- [ ] Detect It Easy (packers, compilers), jadx (Java, APK), ILSpy (.NET), FLOSS (obfuscated strings)
 
-### Later
+Done when: opening an APK or a .NET assembly shows its code through the adapter, and says which tool to install when it is missing.
 
-- Signature checks for referenced functions, more built-in libraries
-- Plugin-defined sidebar panels, and a plugin gallery
-- Debugger for Linux 32-bit and ARM32, and macOS
-- An independent security audit
+### 0.17: programs and their network traffic
+
+- [ ] Import HAR files (browser developer tools, mitmproxy, agent capture tools) and list the endpoints
+- [ ] Link each URL, host and header to the strings and functions of the binary that use them
+- [ ] A guide for using browser and capture tools from the terminal with an agent, with their telemetry off and what each sends to the model
+- [ ] Later: a capture window of our own, isolated from the app and off by default
+
+Done when: for a sample client program and its recorded traffic, each endpoint leads to the function that calls it.
+
+### Towards 1.0
+
+- Stable file formats, command line, MCP and query interfaces
+- Signed packages: Windows Authenticode and macOS notarisation (both need paid certificates), Flathub
+- A screen-reader audit and an independent security audit
+- Base-address guess and Cortex-M logic measured on real firmware; function memory measured on more version pairs
+- Mach-O, stripped C++ and a malware corpus (as hashes) in the benchmark
+- Debuggers for Linux 32-bit, ARM32 and macOS; plugin panels and a gallery; referenced-function signature checks
+- COFF and OMF object files, NE and LE executables; MIPS jump tables reached through `$gp`
+
+What exactly is left in the older items, and who can do it: [OPEN-WORK.md](OPEN-WORK.md). Versions already released are described in the [CHANGELOG](../CHANGELOG.md).
 
 ## Editions
 

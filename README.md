@@ -66,7 +66,7 @@ Terrako (formerly Paranoia) does disassembly, control-flow graphs, decompilation
 ## Limits
 
 - Do not trust pseudocode without the listing. It has been compared with running code on random functions only: C·SSA agrees with the processor on all of 20 000 hand-made integer functions, and of 810 000 functions compiled by gcc for nine targets (x86-64, AArch64, ARM, Thumb-2, RISC-V 64, MIPS in both byte orders, PowerPC 32 and 64 little-endian) none differ and 12 376 (1.5 %) could not be compared, because they use instructions still written as `__asm`. These functions have few parameters, and no floating point, calls between them, or classes; real programs have all of these. The older line-based x86 view, one click away, agrees on only 2 % of them (65 of 3 000) and 96 % could not be compared. CI repeats the comparisons on every push ([docs/VERIFICATION.md](docs/VERIFICATION.md)).
-- Outside x86, pseudocode is experimental: scalar floating point is lifted on ARM32, RISC-V, MIPS and PowerPC (compared with QEMU on random gcc-compiled functions, 0 mismatches; see VERIFICATION.md), other floating-point and vector instructions stay as text, jump tables are recovered in the shapes gcc writes, 64-bit values on 32-bit processors are shown as two halves, and calls to imported functions on MIPS and RISC-V often have no name. RISC-V 32, PowerPC 64 big-endian and MIPS 64 use the same code but have not been compared. None has been compared with real firmware.
+- Outside x86, pseudocode is experimental: scalar floating point is lifted on AArch64, ARM32, RISC-V, MIPS and PowerPC (compared with QEMU on random gcc-compiled functions, 0 mismatches; see VERIFICATION.md), vector instructions are followed only on whole AArch64 registers, other forms stay as text, jump tables are recovered in the shapes gcc writes, 64-bit values on 32-bit processors are shown as two halves, and calls to imported functions on MIPS and RISC-V often have no name. RISC-V 32, PowerPC 64 big-endian and MIPS 64 use the same code but have not been compared. None has been compared with real firmware.
 - C++ classes: methods without symbols are named by their slot, members by their offset; there are no classes in stripped files other than PE and position-independent x86-64 and AArch64 ELF ([docs/CPP.md](docs/CPP.md)).
 - On a 32-bit PE, functions that nothing calls are found by a scan for prologues and relocation targets, not from an unwind table, so that list is a heuristic. Against the functions Microsoft's public symbols name it finds 99.3 % on four system DLLs and 81.7 % on a fifth (`ole32`, whose misses are a table of a thousand tiny stubs), and it agrees with Ghidra's list at about 98 % in both directions. Public symbols do not name static functions, so extra functions are not counted as errors ([docs/BENCHMARK.md](docs/BENCHMARK.md)).
 - The debugger runs local programs only: Windows (x64, 32-bit), Linux x86-64 and Linux ARM64 (the last one is new). There is no local macOS or ARM32 debugger. The GDB remote client is tested in CI against a fake server and was run by hand against a real `gdbserver` (x86-64) and QEMU (Cortex-M); other servers are untested.
@@ -82,22 +82,22 @@ The [roadmap](docs/ROADMAP.md) has the full list.
 
 ### Windows
 
-`Paranoia-Setup-<version>.exe` (installer) or `Paranoia-<version>-portable.exe`. They aren't Authenticode-signed yet, so SmartScreen may warn on first start.
+`Terrako-Setup-<version>.exe` (installer) or `Terrako-<version>-portable.exe`. They aren't Authenticode-signed yet, so SmartScreen may warn on first start.
 
 ### Linux
 
-`Paranoia-<version>-linux-x86_64.AppImage` or `Paranoia-<version>-linux-amd64.deb` for x64, and `Paranoia-<version>-linux-arm64.AppImage` or `Paranoia-<version>-linux-arm64.deb` for ARM64. The AppImage is a single file: make it executable and run it. The deb installs the app and a `paranoia` launcher:
+`Terrako-<version>-linux-x86_64.AppImage` or `Terrako-<version>-linux-amd64.deb` for x64, and `Terrako-<version>-linux-arm64.AppImage` or `Terrako-<version>-linux-arm64.deb` for ARM64. The AppImage is a single file: make it executable and run it. The deb installs the app and a `paranoia` launcher:
 
 ```bash
-chmod +x Paranoia-<version>-linux-x86_64.AppImage
-./Paranoia-<version>-linux-x86_64.AppImage
+chmod +x Terrako-<version>-linux-x86_64.AppImage
+./Terrako-<version>-linux-x86_64.AppImage
 
-sudo apt install ./Paranoia-<version>-linux-amd64.deb
+sudo apt install ./Terrako-<version>-linux-amd64.deb
 ```
 
 ### macOS
 
-`Paranoia-<version>-mac-arm64.dmg` for Apple Silicon and `Paranoia-<version>-mac-x64.dmg` for Intel Macs; `.zip` archives of the same apps are in the release too. The app is signed ad-hoc rather than with a Developer ID and is not notarised, so Gatekeeper blocks the first launch. After checking the checksum, clear the quarantine flag (the reliable way on every macOS version):
+`Terrako-<version>-mac-arm64.dmg` for Apple Silicon and `Terrako-<version>-mac-x64.dmg` for Intel Macs; `.zip` archives of the same apps are in the release too. The app is signed ad-hoc rather than with a Developer ID and is not notarised, so Gatekeeper blocks the first launch. After checking the checksum, clear the quarantine flag (the reliable way on every macOS version):
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Paranoia.app
@@ -112,14 +112,14 @@ There is no Apple Developer ID yet; if one is added, later releases can be signe
 PowerShell:
 
 ```powershell
-Get-FileHash .\Paranoia-<version>-portable.exe -Algorithm SHA256   # compare with SHA256SUMS
+Get-FileHash .\Terrako-<version>-portable.exe -Algorithm SHA256   # compare with SHA256SUMS
 ```
 
 ```bash
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
   --certificate-identity-regexp '^https://github\.com/Altumptic/Terrako/\.github/workflows/ci\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify Paranoia-<version>-portable.exe --repo Altumptic/Terrako
+gh attestation verify Terrako-<version>-portable.exe --repo Altumptic/Terrako
 ```
 
 For v0.10.0 and earlier, built before the rename, write `Altumptic/paranoia` in both commands. More in [docs/VERIFY.md](docs/VERIFY.md).
