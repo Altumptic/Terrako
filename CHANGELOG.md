@@ -4,13 +4,9 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
-### Changed
+## 0.12.0 — 2026-12-28
 
-- 2026-12-28: Terrako stays supported. The notice of 27 December, that support would end on 31 December 2026, is withdrawn, and the supported-versions table in SECURITY.md has its earlier dates back. If support ever ends, it will be announced at least 90 days ahead.
-- New app icon: the Terrako mark is redrawn in pixels on a dark tile, in the app, the favicon, the Windows, macOS
-  and Linux icons and the lockups ([docs/BRAND.md](docs/BRAND.md)). Releases already published keep the old icon.
-
-## 0.12.0 — 2026-12-23
+**Update to this release: it has the security fixes below, which 0.11.0 does not have.**
 
 ### Security
 - The build tools use node-tar 8.1.12 instead of 7.5.24, which removes the 22 node-tar advisories (symlink escapes, PAX header injection, memory exhaustion on crafted archives) that the dependency audit had accepted until 31 January 2027 (PSB-EX-7). tar runs only on the build machine; the app itself has no runtime dependencies.
@@ -41,6 +37,11 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - Generators for WinGet, Homebrew and AUR manifests from a release's `SHA256SUMS`. Nothing has been submitted to those package managers yet.
 
 ### Changed
+- 2026-12-28: Terrako stays supported. The notice of 27 December, that support would end on 31 December 2026, is
+  withdrawn, and the supported-versions table in SECURITY.md has its earlier dates back. If support ever ends, it will
+  be announced at least 90 days ahead.
+- New app icon: the Terrako mark is redrawn in pixels on a dark tile, in the app, the favicon, the Windows, macOS
+  and Linux icons and the lockups ([docs/BRAND.md](docs/BRAND.md)). Releases already published keep the old icon.
 - Function extents: a switch-table case outside a function's known size (from symbols, the PDB or Go's table) is dropped, and a function found inside another one whose size is known ends where that one ends. Wrong table entries had merged whole regions of a program into one function: in a Rust ELF test program the largest function went from 17 575 blocks to 584, and decompiling the benchmark's sampled functions of the two Rust programs from 9.2 minutes to 5.3 s, with the same ground-truth functions found and call-name precision from 33 % to 62 %. Go programs list about 15 % more functions (entry points that other code jumps into, now their own functions) with the same ground truth found.
 - Decompilation of large functions is faster: GNU `ls` goes from 11.4 s to 4.5 s for all three views of every function; the text is byte-identical on 19 000 functions from nine binaries.
 - The first start follows the language of the system: Ukrainian on a Ukrainian system, English elsewhere. A language you have chosen stays. Before, it was always Ukrainian.
