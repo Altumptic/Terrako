@@ -15,6 +15,12 @@ pub struct Session {
 }
 
 #[derive(Deserialize)]
+struct LangArg {
+    #[serde(default)]
+    lang: String,
+}
+
+#[derive(Deserialize)]
 struct Va {
     va: u64,
 }
@@ -215,6 +221,9 @@ impl Session {
             "info" => to(b.info()),
             "triage" => to(b.triage()),
             "parts" => to(b.parts()),
+            "weaknesses" => to(b.weaknesses()),
+            "structureMap" => to(b.structure_map()),
+            "report" => to(b.report(&args::<LangArg>(args_v).map(|a| a.lang).unwrap_or_default())),
             "functions" => to(b.functions()),
             "symbols" => to(b.symbols()),
             "classes" => to(b.classes()),

@@ -62,6 +62,7 @@ mod pseudo_types;
 mod qemu_diff;
 #[cfg(test)]
 mod qemu_diff_a64;
+pub mod report;
 mod riscv;
 mod rtti;
 mod sigs;
@@ -76,6 +77,7 @@ mod tools;
 pub mod triage;
 mod types;
 mod user_proto;
+pub mod weaknesses;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
