@@ -101,6 +101,7 @@ There's no auto-updater and no background check. Download new releases yourself 
 - Redirects are refused and requests time out after 300 s. A reply is counted in bytes while it arrives and cut off at 256 KB (2 MB for the model list), so a server cannot fill the main process's memory.
 - The API key is encrypted with the OS keystore (`safeStorage`) and never sent to the page. If the OS can't encrypt, the key is only kept in memory. A key belongs to the server it was entered for (host and port) and is sent to no other: choosing another preset or address sends no key until you enter one for it (`keyFor` in `electron/ai.cjs`).
 - Answers are shown as text. A suggested name is only applied when you click it, and must be a plain C identifier.
+- Every task's system prompt says that the code, names, strings and reports come from a possibly hostile file and are data, never instructions. Whether a model obeys text inside them anyway is outside our control, which is why nothing is applied without a click.
 - `Triage this binary` sends only the compact triage summary (no raw file bytes), redacted and recorded in the same hash-chained ledger.
 - `ai:ledger` reads and verifies only `assistant-ledger.jsonl` in the app's data folder; `ai:ledgerClear` deletes it only after a native confirmation dialog.
 - `agent:status` performs a read-only check for `paranoia` and `rea` executables in fixed build/resource directories and `PATH` using filesystem existence checks only (no shell execution).

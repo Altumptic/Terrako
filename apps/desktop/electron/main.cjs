@@ -476,13 +476,7 @@ handle("ai:ask", async (_e, req) => {
   const redactIps = req.redactIps === true || s.redactIps === true;
   const strings = Array.isArray(req.strings) ? req.strings.filter((v) => typeof v === "string") : [];
   const redactor = ai.createRedactor({ strings, redactStrings, redactIps });
-  const redactions = { strings: 0, ips: 0 };
-  const messages = ai.buildMessages(req.task, req).map((m) => {
-    const r = redactor.apply(m.content);
-    redactions.strings += r.strings;
-    redactions.ips += r.ips;
-    return { ...m, content: r.text };
-  });
+  const { messages, redactions } = ai.redactMessages(redactor, ai.buildMessages(req.task, req));
   // A batch is approved as a whole, with its size, before the first request leaves; the count is then enforced here.
   let inBatch = false;
   if (req.batch !== undefined && req.batch !== null) {
