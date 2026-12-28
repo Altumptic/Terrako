@@ -42,10 +42,11 @@ export function Workspace() {
       <StitchDivider className="topbar-band" />
       <div className={`shell ${sidebarOpen ? "" : "no-side"} ${inspectorOpen ? "" : "no-insp"}`}>
         {sidebarOpen && <Sidebar />}
-        <Stage facts={facts} />
-        {inspectorOpen && <Inspector facts={facts} />}
+        {/* The dividers are placed over the gaps (layout.css); here they sit between their panels, for Tab's sake. */}
         {sidebarOpen && <Splitter side="left" />}
+        <Stage facts={facts} />
         {inspectorOpen && <Splitter side="right" />}
+        {inspectorOpen && <Inspector facts={facts} />}
       </div>
       <DebugPanel />
       <Console />

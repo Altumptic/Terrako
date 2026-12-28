@@ -84,3 +84,21 @@ test("the page starts with the stored widths and panels, and the workspace has a
   assert.match(css, /\.insp,\s*\.splitter-right \{\s*display: none;/);
   assert.match(css, /\.splitter-left \{\s*display: none;/);
 });
+
+test("in a small window a divider moves from the width on screen, not from the wider one that was set", () => {
+  // Set to 480, shown 360: a step narrower must be seen at once.
+  assert.equal(L.widthFromShown(480, 360, 344), 344);
+  // Asking for more than fits keeps what was set, for the larger window.
+  assert.equal(L.widthFromShown(480, 360, 376), 480);
+  assert.equal(L.widthFromShown(480, 360, 360), 480);
+  // A panel shown as set moves both ways; a pixel of rounding under zoom does not freeze it.
+  assert.equal(L.widthFromShown(256, 256, 272), 272);
+  assert.equal(L.widthFromShown(256, 255, 271), 271);
+  const splitter = read("src/components/Splitter.tsx");
+  assert.match(splitter, /offsetWidth/);
+  assert.match(splitter, /widthFromShown\(/);
+  // Tab goes list, its divider, the panel, the divider of the right column, the right column.
+  const workspace = read("src/components/Workspace.tsx");
+  const at = ["<Sidebar />", '<Splitter side="left" />', "<Stage ", '<Splitter side="right" />', "<Inspector "].map((part) => workspace.indexOf(part));
+  assert.ok(at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1])), at.join(" "));
+});

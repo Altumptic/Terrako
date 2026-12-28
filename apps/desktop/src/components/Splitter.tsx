@@ -2,7 +2,7 @@ import { useRef } from "react";
 
 import { useAppearance } from "../appearance";
 import { useT } from "../i18n";
-import { LIMITS, useLayout, type Side } from "../layout";
+import { LIMITS, useLayout, widthFromShown, type Side } from "../layout";
 
 /** Pixels one arrow key moves the divider. */
 const STEP = 16;
@@ -22,6 +22,9 @@ export function Splitter({ side }: { side: Side }) {
   // The divider of the left panel widens it moving right, that of the right panel moving left.
   const sign = side === "left" ? 1 : -1;
   const end = () => (drag.current = null);
+  // The width as it is now, not as last drawn: a held key repeats faster than the page is redrawn.
+  const shown = (handle: HTMLElement) => handle.parentElement?.querySelector<HTMLElement>(side === "left" ? ":scope > .side" : ":scope > .insp")?.offsetWidth || useLayout.getState()[side];
+  const move = (handle: HTMLElement, to: number) => resize(side, widthFromShown(useLayout.getState()[side], shown(handle), to));
 
   return (
     <div
@@ -37,20 +40,19 @@ export function Splitter({ side }: { side: Side }) {
         if (e.button !== 0) return;
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { x: e.clientX, width };
+        drag.current = { x: e.clientX, width: Math.min(width, shown(e.currentTarget)) };
       }}
       onPointerMove={(e) => {
-        if (drag.current) resize(side, drag.current.width + (sign * (e.clientX - drag.current.x)) / scale);
+        if (drag.current) move(e.currentTarget, drag.current.width + (sign * (e.clientX - drag.current.x)) / scale);
       }}
       onPointerUp={end}
       onLostPointerCapture={end}
       onDoubleClick={() => reset(side)}
       onKeyDown={(e) => {
         if (e.altKey || e.ctrlKey || e.metaKey) return;
-        // The width as it is now, not as last drawn: a held key repeats faster than the page is redrawn.
-        const now = useLayout.getState()[side];
-        if (e.key === "ArrowLeft") resize(side, now - sign * STEP);
-        else if (e.key === "ArrowRight") resize(side, now + sign * STEP);
+        const now = Math.min(useLayout.getState()[side], shown(e.currentTarget));
+        if (e.key === "ArrowLeft") move(e.currentTarget, now - sign * STEP);
+        else if (e.key === "ArrowRight") move(e.currentTarget, now + sign * STEP);
         else if (e.key === "Home") reset(side);
         else return;
         e.preventDefault();

@@ -52,6 +52,15 @@ export function saveLayout(change: Partial<Layout>): void {
   }
 }
 
+/**
+ * The width to set when a divider asks for `to`. A small window shows a panel narrower than it was set (layout.css),
+ * so a move starts from the width `shown`, and asking for more than fits keeps the stored width. A pixel of
+ * difference is rounding.
+ */
+export function widthFromShown(set: number, shown: number, to: number): number {
+  return shown < set - 1 && to >= shown ? set : to;
+}
+
 function applyWidths(widths: { left: number; right: number }): void {
   const root = document.documentElement;
   root.style.setProperty("--col-left-set", `${widths.left}px`);
