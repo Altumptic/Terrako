@@ -19,7 +19,7 @@ Last reviewed: 2026-12-23. Like the Altumptic baseline itself, this page claims 
 
 ## Security process
 
-- **Vulnerability handling (ISO/IEC 29147, 30111):** [SECURITY.md](../SECURITY.md) gives a private channel, response times (3 and 10 business days), a supported-versions table and credit. No bug bounty.
+- **Vulnerability handling (ISO/IEC 29147, 30111):** [SECURITY.md](../SECURITY.md) gives a private channel, response times (72 hours to acknowledge, 10 business days for a first assessment), a supported-versions table and credit. No bug bounty.
 - **Secure development (ISO/IEC 27034 spirit):** reviewed pull requests are required on `main` (one code-owner approval, signed commits, linear history). The project has one maintainer, so in practice a second pair of eyes is not guaranteed: merges by the maintainer lift the admin enforcement for the merge and restore it, and each is a deliberate act. Dependency advisories fail CI unless accepted with a reason and an expiry date (none is accepted today).
 - **Supply chain:** pinned actions and toolchain, `cargo audit` and `npm audit` gates, signed `SHA256SUMS`, build provenance attestations ([VERIFY.md](VERIFY.md)).
 

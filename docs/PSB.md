@@ -56,7 +56,7 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | Semantic Versioning, pre-releases as `-rc.N` | ✅ | `scripts/release.mjs check` |
 | One version everywhere (tag, file names, `--version`, About, README) | ✅ | From 0.10.0-rc.2 the files carry the candidate suffix and `scripts/release.mjs check --tag` fails the release when the tag differs. 0.10.0-rc.1, published earlier, says `0.10.0` inside |
 | Pre-releases are never "Latest"; an update never offers one to a stable user | ✅ | `scripts/release.mjs`, `electron/update.test.cjs` |
-| Stable means checked (14 / 7 / 1 day candidate, no open Critical or High) | ➖ | Early (0.y.z) line: no Stable release yet |
+| Stable means checked (14 / 7 / 1 day candidate, no open Critical or High) | ➖ | Early (0.y.z) line: no Stable release yet. CI already refuses a final tag without a candidate of that age (`scripts/release.mjs rc-gate`) |
 | Releases are built and signed by CI from a signed tag | ⚠️ | CI builds, signs and attests every file from the tag (`ci.yml` publish job; nothing is uploaded by hand). The tags are annotated but not cryptographically signed: the check is wired (`scripts/verify-tag.mjs`) and enforces once `keys/allowed_signers` lists a key. PSB-EX-9 |
 | Honest, dated notes; no silent security fixes | ✅ | CHANGELOG, release notes template |
 | Nothing is deleted | ✅ | A bad release is withdrawn with a notice |
