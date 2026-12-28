@@ -247,7 +247,11 @@ export const useStore = create<State>((set, get) => ({
       set({ loading: { name, phase: t("loading.functions") } });
       const info = await session.info();
       const backend = getBackend();
-      const saved = await backend.loadAnnotations(info.hashes.sha256).catch(() => null);
+      let notKept = "";
+      const saved = await backend.loadAnnotations(info.hashes.sha256).catch((e: unknown) => {
+        notKept = reason(e);
+        return null;
+      });
       if (saved) await session.setAnnotations(saved);
       const [stats, functions, annotations, triage] = await Promise.all([
         session.stats(),
@@ -282,6 +286,8 @@ export const useStore = create<State>((set, get) => ({
         "info",
       );
       set({ undoDepth: await session.history() });
+      // Said at once, before any work is done that would be lost.
+      if (notKept) reportNotSaved(notKept);
       if (path && info.format === "pe") {
         const pdb = await session.findPdb(path).catch(() => null);
         if (pdb) await get().loadPdb({ path: pdb });
@@ -1074,9 +1080,22 @@ function isCode(info: BinaryInfo | null, va: number): boolean {
   return s.length === 0 ? true : s.some((x) => x.perms.x);
 }
 
+/** The engine's own words, without Electron's wrapping. */
+const reason = (e: unknown) => (e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(e));
+
+/** Names and comments could not be saved or read: a toast now, and a console line that stays. */
+function reportNotSaved(why: string) {
+  const text = t("toast.notSaved", { reason: why });
+  useStore.getState().toast(text, "error");
+  useStore.getState().print(text, "error");
+}
+
 async function persist(session: Session, info: BinaryInfo): Promise<Annotations> {
   const a = await session.annotations();
-  await getBackend().saveAnnotations(info.hashes.sha256, a);
+  // The change stays in the open analysis either way; a failure to save it is shown, not thrown.
+  await getBackend()
+    .saveAnnotations(info.hashes.sha256, a)
+    .catch((e: unknown) => reportNotSaved(reason(e)));
   return a;
 }
 

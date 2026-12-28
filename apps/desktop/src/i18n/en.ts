@@ -475,6 +475,7 @@ export const en: Record<Key, Entry> = {
   "sc.dbg.breakpoint": "Toggle a breakpoint",
   "types.enum": "enum",
   "toast.openFail": "Could not open {name}: {message}",
+  "toast.notSaved": "Names and comments are not being saved: they last only until the file is closed. {reason}",
   "toast.cursorInFn": "Put the cursor inside a function first",
   "toast.rawDesktop": "Firmware and raw images are opened by the desktop app.",
   "toast.defined": "Defined {what}",

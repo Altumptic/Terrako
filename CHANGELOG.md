@@ -12,6 +12,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - A knowledge-base folder from someone else (`paranoia memory sync-export` / `sync-import`) can no longer make Terrako overwrite or read other files through links. Import reads at most 1 MiB a file, and a file it cannot read is named in the error.
 
 ### Fixed
+- When the app cannot open its workspace (another program holds it, or a newer Terrako wrote it), it now says that names and comments are not being saved. Before, saving seemed to work and the work was lost on closing.
 - `paranoia mcp --workspace` no longer overwrites names and comments that the app saved after the agent opened the file.
 - An edit that is refused (a bad prototype, bad hex in a patch, a function where there is no code) no longer adds an empty undo step or throws away what you could redo. Making a function where there is no code no longer leaves the address marked as one.
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.

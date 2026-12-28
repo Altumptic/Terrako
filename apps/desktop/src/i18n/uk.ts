@@ -483,6 +483,7 @@ export const uk = {
   "sc.dbg.breakpoint": "Точка зупину",
   "types.enum": "перелік",
   "toast.openFail": "Не вдалося відкрити {name}: {message}",
+  "toast.notSaved": "Назви та коментарі не зберігаються: вони залишаться лише доти, доки файл відкрито. {reason}",
   "toast.cursorInFn": "Спершу поставте курсор усередину функції",
   "toast.rawDesktop": "Прошивки та сирі образи відкриває настільний застосунок.",
   "toast.defined": "Визначено: {what}",

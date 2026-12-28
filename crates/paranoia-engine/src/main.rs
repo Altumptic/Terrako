@@ -77,6 +77,8 @@ struct Engine {
     debugger: Option<debugger::Debugger>,
     next: u32,
     store: Option<Store>,
+    /// Why there is no store, to tell the app instead of dropping what it asks to save.
+    store_error: String,
     /// Function knowledge base, next to the workspace. Opened per request so the
     /// `paranoia` command can use it while the app runs.
     memory_path: Option<std::path::PathBuf>,
@@ -354,8 +356,14 @@ impl Engine {
 
     fn store_op(&self, method: &str, args: Value) -> Result<Value, String> {
         let Some(store) = &self.store else {
-            // Without a store the app still works; it just forgets annotations.
-            return Ok(if method == "recent_list" { json!([]) } else { Value::Null });
+            // Without a store the app still works, without a recent list. Annotations are the
+            // user's work: the app must hear that they are not kept.
+            return match method {
+                "recent_list" => Ok(json!([])),
+                "recent_add" | "recent_remove" => Ok(Value::Null),
+                "annotations_get" | "annotations_set" => Err(format!("the workspace is not available: {}", self.store_error)),
+                _ => Err(format!("unknown store method `{method}`")),
+            };
         };
         let sha = || args.get("sha256").and_then(Value::as_str).map(str::to_owned).ok_or("missing sha256");
         let e = |e: paranoia_db::Error| e.to_string();
@@ -377,6 +385,33 @@ impl Engine {
                 Ok(Value::Null)
             }
             _ => Err(format!("unknown store method `{method}`")),
+        }
+    }
+}
+
+impl Engine {
+    /// `store_path` is the workspace file. When it cannot be opened the engine still analyses,
+    /// and answers every attempt to read or save annotations with the reason.
+    fn new(store_path: Option<String>) -> Self {
+        let memory_path = store_path.as_ref().map(|p| std::path::Path::new(p).with_file_name("memory.redb"));
+        let (store, store_error) = match store_path.map(|p| Store::open(&p)) {
+            Some(Ok(s)) => (Some(s), String::new()),
+            Some(Err(e)) => {
+                eprintln!("workspace store disabled: {e}");
+                (None, format!("{e}. If another program has it open, close that program and restart Terrako"))
+            }
+            None => (None, "the engine was started without one".into()),
+        };
+        Engine {
+            sessions: HashMap::new(),
+            paths: HashMap::new(),
+            #[cfg(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+            debugger: None,
+            remote: None,
+            next: 0,
+            store,
+            store_error,
+            memory_path,
         }
     }
 }
@@ -406,18 +441,7 @@ fn main() {
             return;
         }
     }
-    let memory_path = store_path.as_ref().map(|p| std::path::Path::new(p).with_file_name("memory.redb"));
-    let store = store_path.and_then(|p| Store::open(&p).map_err(|e| eprintln!("workspace store disabled: {e}")).ok());
-    let mut engine = Engine {
-        sessions: HashMap::new(),
-        paths: HashMap::new(),
-        #[cfg(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
-        debugger: None,
-        remote: None,
-        next: 0,
-        store,
-        memory_path,
-    };
+    let mut engine = Engine::new(store_path);
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -445,5 +469,40 @@ fn main() {
         if serde_json::to_writer(&mut out, &reply).is_err() || out.write_all(b"\n").is_err() || out.flush().is_err() {
             break; // UI went away
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(engine: &mut Engine, method: &str, args: Value) -> Result<Value, String> {
+        engine.handle(Request { id: 1, op: "store".into(), path: None, handle: None, method: Some(method.into()), args })
+    }
+
+    #[test]
+    fn annotations_that_cannot_be_saved_are_reported() {
+        let dir = std::env::temp_dir().join(format!("paranoia-engine-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("workspace.redb").to_string_lossy().into_owned();
+        let note = json!({ "sha256": "abc", "annotations": { "names": {} } });
+
+        // Another program holds the workspace when the engine starts.
+        let holder = Store::open(&path).unwrap();
+        let mut engine = Engine::new(Some(path.clone()));
+        for method in ["annotations_set", "annotations_get"] {
+            let err = store(&mut engine, method, note.clone()).unwrap_err();
+            assert!(err.contains("workspace is not available"), "{err}");
+        }
+        assert_eq!(store(&mut engine, "recent_list", Value::Null).unwrap(), json!([]));
+        assert!(store(&mut Engine::new(None), "annotations_set", note.clone()).is_err());
+        drop(holder);
+
+        let mut engine = Engine::new(Some(path));
+        store(&mut engine, "annotations_set", note.clone()).unwrap();
+        assert_eq!(store(&mut engine, "annotations_get", note.clone()).unwrap(), note["annotations"]);
+        drop(engine);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
