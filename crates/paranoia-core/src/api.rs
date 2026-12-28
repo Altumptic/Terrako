@@ -15,6 +15,11 @@ pub struct Session {
 }
 
 #[derive(Deserialize)]
+struct HarArg {
+    har: String,
+}
+
+#[derive(Deserialize)]
 struct LangArg {
     #[serde(default)]
     lang: String,
@@ -224,6 +229,8 @@ impl Session {
             "weaknesses" => to(b.weaknesses()),
             "structureMap" => to(b.structure_map()),
             "report" => to(b.report(&args::<LangArg>(args_v).map(|a| a.lang).unwrap_or_default())),
+            "externalFormats" => to(b.external_format_hints()),
+            "linkHar" => to(b.link_har(&args::<HarArg>(args_v)?.har)?),
             "functions" => to(b.functions()),
             "symbols" => to(b.symbols()),
             "classes" => to(b.classes()),

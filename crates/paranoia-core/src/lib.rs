@@ -35,10 +35,12 @@ pub mod evidence;
 mod facts;
 pub mod firmware;
 mod flirt_sig;
+pub mod formats;
 mod frame;
 mod items;
 #[cfg(test)]
 mod lifter_tests;
+pub mod live_links;
 mod loader;
 pub mod memory;
 mod metrics;
