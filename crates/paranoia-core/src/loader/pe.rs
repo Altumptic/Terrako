@@ -88,7 +88,7 @@ pub fn load(bytes: &[u8]) -> goblin::error::Result<Loaded> {
     out.mitigation("DEP / NX", has(DLL_NX_COMPAT), "IMAGE_DLLCHARACTERISTICS_NX_COMPAT");
     out.mitigation("Control Flow Guard", has(DLL_GUARD_CF), "IMAGE_DLLCHARACTERISTICS_GUARD_CF");
     if !pe.is_64 {
-        out.mitigation("SafeSEH / No SEH", has(DLL_NO_SEH) || pe.load_config_data.is_some(), "structured exception handler hardening");
+        out.mitigation("SafeSEH / No SEH", has(DLL_NO_SEH) || safe_seh(bytes, &pe), "structured exception handler hardening");
     }
     out.mitigation("Force integrity", has(DLL_FORCE_INTEGRITY), "signature checked at load time");
     out.mitigation("AppContainer", has(DLL_APPCONTAINER), "must run inside an AppContainer");
@@ -344,6 +344,17 @@ fn import_descriptors(bytes: &[u8], at: usize) -> usize {
         // A descriptor without a DLL name or an address table ends the list, as in the loader.
         .take_while(|d| d[12..16] != [0; 4] && d[16..20] != [0; 4])
         .count()
+}
+
+/// Whether a 32-bit image restricts its exception handlers: the load configuration lists a
+/// non-empty SafeSEH table. The structure's own first field says how long it is; the size in the
+/// data directory is often the old 64 bytes, which ends just before the table.
+fn safe_seh(bytes: &[u8], pe: &PE<'_>) -> bool {
+    let Some(at) = directory(pe, DIR_LOAD_CONFIG).and_then(|(rva, _)| rva_to_offset(&pe.sections, rva)) else { return false };
+    let Some(config) = bytes.get(at..) else { return false };
+    let field = |o: usize| config.get(o..o + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    // SEHandlerTable is at 0x40 and SEHandlerCount at 0x44.
+    field(0) >= 0x48 && field(0x40) != 0 && field(0x44) != 0
 }
 
 /// Most relocations read from one image; a large DLL has a few hundred thousand.
@@ -664,6 +675,33 @@ mod tests {
         let out = load(&pe.build()).unwrap();
         assert_eq!(out.imports.len(), 1);
         assert!(out.warnings.contains(&"The import directory is damaged and was skipped.".to_string()), "{:?}", out.warnings);
+    }
+
+    fn safeseh_of(pe: &TestPe) -> bool {
+        load(&pe.build()).unwrap().mitigations.iter().find(|m| m.name == "SafeSEH / No SEH").expect("32-bit").enabled
+    }
+
+    /// A 32-bit image with a load configuration of `size` bytes and `count` handlers.
+    fn with_load_config(directory_size: u32, size: u32, table: u32, count: u32) -> TestPe {
+        let mut pe = TestPe { is64: false, ..TestPe::default() };
+        put32(&mut pe.data, 0, size);
+        put32(&mut pe.data, 0x40, table);
+        put32(&mut pe.data, 0x44, count);
+        pe.dirs[DIR_LOAD_CONFIG] = (SECTION_RVA, directory_size);
+        pe
+    }
+
+    /// A load configuration alone (Control Flow Guard has one too) is not SafeSEH: it needs a
+    /// handler table.
+    #[test]
+    fn safeseh_needs_a_handler_table() {
+        assert!(!safeseh_of(&TestPe { is64: false, ..TestPe::default() }), "no load configuration");
+        assert!(!safeseh_of(&with_load_config(0x5c, 0x5c, 0, 0)));
+        assert!(!safeseh_of(&with_load_config(0x5c, 0x5c, 0x0040_1100, 0)), "an empty table");
+        assert!(!safeseh_of(&with_load_config(0x40, 0x40, 0x0040_1100, 2)), "the structure ends before the table");
+        assert!(safeseh_of(&with_load_config(0x5c, 0x5c, 0x0040_1100, 2)));
+        assert!(safeseh_of(&with_load_config(0x40, 0x5c, 0x0040_1100, 2)), "the old directory size of 64 bytes");
+        assert!(safeseh_of(&TestPe { is64: false, dll_characteristics: DLL_NO_SEH, ..TestPe::default() }), "no SEH at all");
     }
 
     /// Permissive parsing reaches code that strict parsing did not: random damage must not panic.
