@@ -602,6 +602,29 @@
   --syn-string: #f2d590;
 }
 
+/* Optional code colour presets from Preferences (when not "theme"). */
+:root[data-code-colours="warm"] {
+  --syn-call: #b84b1e;
+  --syn-kw: #6b3a10;
+  --syn-string: #7a5300;
+  --syn-comment: #5b584f;
+  --syn-num: #8b3e2f;
+}
+:root[data-code-colours="cool"] {
+  --syn-call: #2563eb;
+  --syn-kw: #1e3a8a;
+  --syn-string: #0f766e;
+  --syn-comment: #475569;
+  --syn-num: #4338ca;
+}
+:root[data-code-colours="contrast"] {
+  --syn-call: #b91c1c;
+  --syn-kw: #111827;
+  --syn-string: #047857;
+  --syn-comment: #374151;
+  --syn-num: #1d4ed8;
+}
+
 /* The theme picker's swatches show each theme's own colours, whatever theme is on; contrast.test.mjs keeps
    them equal to that theme's tokens. */
 [data-swatch="light"] {

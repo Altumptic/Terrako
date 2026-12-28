@@ -7,6 +7,16 @@ const KEY = "paranoia.prefs";
 
 export type DefaultTabPref = "overview" | "disasm" | "pseudo";
 export type PseudoModePref = "cssa" | "c" | "ssa";
+export type CodeColourPreset = "theme" | "warm" | "cool" | "contrast";
+
+export const CODE_COLOUR_PRESETS: readonly CodeColourPreset[] = ["theme", "warm", "cool", "contrast"];
+
+const PROFILES_KEY = "paranoia.prefProfiles";
+
+export interface PrefProfile {
+  name: string;
+  prefs: Prefs;
+}
 
 export interface Prefs {
   /** Interface zoom, 0.85 – 1.4. */
@@ -24,6 +34,8 @@ export interface Prefs {
   defaultPseudoMode: PseudoModePref;
   /** Show opcode bytes in the listing when a file is opened. */
   showBytesDefault: boolean;
+  /** Syntax colour preset for disassembly and pseudocode. */
+  codeColours: CodeColourPreset;
 }
 
 export const DEFAULTS: Prefs = {
@@ -35,6 +47,7 @@ export const DEFAULTS: Prefs = {
   defaultTab: "overview",
   defaultPseudoMode: "cssa",
   showBytesDefault: false,
+  codeColours: "theme",
 };
 export const CODE_SIZES = [11, 12, 13, 14, 16, 18, 20] as const;
 export const SCALES = [0.85, 1, 1.15, 1.3, 1.4] as const;
@@ -49,7 +62,9 @@ export function readPrefs(): Prefs {
     const defaultTab: DefaultTabPref = v.defaultTab === "disasm" || v.defaultTab === "pseudo" ? v.defaultTab : "overview";
     const defaultPseudoMode: PseudoModePref = v.defaultPseudoMode === "c" || v.defaultPseudoMode === "ssa" ? v.defaultPseudoMode : "cssa";
     const showBytesDefault = v.showBytesDefault === true;
-    return { scale, reduceMotion: v.reduceMotion === true, codeSize, highContrast, lang, defaultTab, defaultPseudoMode, showBytesDefault };
+    const codeColours: CodeColourPreset =
+      v.codeColours === "warm" || v.codeColours === "cool" || v.codeColours === "contrast" ? v.codeColours : "theme";
+    return { scale, reduceMotion: v.reduceMotion === true, codeSize, highContrast, lang, defaultTab, defaultPseudoMode, showBytesDefault, codeColours };
   } catch {
     return DEFAULTS;
   }
@@ -72,6 +87,40 @@ export function applyPrefs(p: Prefs) {
   syncTitleBar();
   if (p.reduceMotion) root.setAttribute("data-motion", "reduce");
   else root.removeAttribute("data-motion");
+  if (p.codeColours === "theme") root.removeAttribute("data-code-colours");
+  else root.setAttribute("data-code-colours", p.codeColours);
+}
+
+export function readProfiles(): PrefProfile[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROFILES_KEY) ?? "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((x): x is PrefProfile => x && typeof x.name === "string" && x.name.trim().length > 0 && x.prefs && typeof x.prefs === "object");
+  } catch {
+    return [];
+  }
+}
+
+export function saveProfile(name: string, prefs: Prefs): PrefProfile[] {
+  const clean = name.trim().slice(0, 32);
+  if (!clean) return readProfiles();
+  const next = [...readProfiles().filter((p) => p.name !== clean), { name: clean, prefs }];
+  try {
+    localStorage.setItem(PROFILES_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+  return next;
+}
+
+export function deleteProfile(name: string): PrefProfile[] {
+  const next = readProfiles().filter((p) => p.name !== name);
+  try {
+    localStorage.setItem(PROFILES_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+  return next;
 }
 
 export function savePrefs(p: Prefs) {

@@ -7,6 +7,7 @@ import { AboutDialog } from "./components/AboutDialog";
 import { PreferencesDialog } from "./components/PreferencesDialog";
 import { ProfileDialog } from "./components/ProfileDialog";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
+import { LearnDialog } from "./components/LearnDialog";
 import { BatchNameDialog } from "./components/BatchNameDialog";
 import { RawOpenDialog } from "./components/RawOpenDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
@@ -216,6 +217,7 @@ export function App() {
       <PreferencesDialog />
       <ProfileDialog />
       <ShortcutsDialog />
+      <LearnDialog />
       <UpdateDialog />
       <RawOpenDialog />
       <BatchNameDialog />
