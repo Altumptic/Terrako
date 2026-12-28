@@ -6,8 +6,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 
 ### Changed
 
-- 2026-12-27: support for Terrako ends on 31 December 2026. After that day there are no new versions and no
-  security fixes; the supported-versions table in SECURITY.md is changed to match. See [altumptic.com/2027#tools](https://altumptic.com/2027#tools).
+- 2026-12-28: Terrako stays supported. The notice of 27 December, that support would end on 31 December 2026, is withdrawn, and the supported-versions table in SECURITY.md has its earlier dates back. If support ever ends, it will be announced at least 90 days ahead.
 
 ## 0.12.0 — 2026-12-23
 
