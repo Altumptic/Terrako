@@ -8,6 +8,8 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - The dependency audit accepts no advisory any more. The four exceptions that ran until 31 January 2027 (in
   `minimatch`, `glob` and `plist`, used only by the packaging tools) are closed: the advisory database now lists
   them for other versions than the ones we build with.
+- A newly published version of a dependency now waits seven days before a release can use it, unless it brings a
+  security fix. The build runs no install scripts of npm packages.
 
 ### Fixed
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
