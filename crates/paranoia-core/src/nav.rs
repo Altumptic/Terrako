@@ -241,7 +241,27 @@ impl Binary {
 
     /// Records the current annotations before a change.
     pub fn checkpoint(&mut self) {
-        self.undo_stack.push(self.annotations.clone());
+        self.push_undo(self.annotations.clone());
+    }
+
+    /// Runs `change` as one undo step. The step is recorded only when the change succeeds and
+    /// really changes something, so a refused edit neither leaves an empty step nor throws away
+    /// what can be redone. A change that fails halfway is rolled back.
+    pub(crate) fn edit<T>(&mut self, change: impl FnOnce(&mut Self) -> Result<T, String>) -> Result<T, String> {
+        let before = self.annotations.clone();
+        let result = change(self);
+        if self.annotations != before {
+            if result.is_ok() {
+                self.push_undo(before);
+            } else {
+                self.restore(before);
+            }
+        }
+        result
+    }
+
+    fn push_undo(&mut self, snapshot: Annotations) {
+        self.undo_stack.push(snapshot);
         if self.undo_stack.len() > MAX_UNDO {
             self.undo_stack.remove(0);
         }

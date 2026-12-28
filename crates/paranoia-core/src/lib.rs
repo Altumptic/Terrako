@@ -119,7 +119,7 @@ pub struct SvdReport {
 }
 
 /// User-authored annotations, persisted per file hash by the front-ends.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Annotations {
     #[serde(default)]
     pub names: BTreeMap<u64, String>,
@@ -1162,6 +1162,9 @@ impl Binary {
             vars.remove(var);
         } else {
             vars.insert(var.to_string(), ty.to_string());
+        }
+        if vars.is_empty() {
+            self.annotations.var_types.remove(&va);
         }
     }
 
