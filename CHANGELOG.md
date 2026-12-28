@@ -14,6 +14,8 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
   maintainer's key is added to `keys/allowed_signers`; until then release tags stay unsigned.
 - The job that signs a release installs no packages any more: the lists of components (SBOMs) are made in a
   separate job that cannot write or sign.
+- A final release now needs a release candidate that was public first (14 days for a major, 7 for a minor, 1 for a
+  patch release) with the same code; an urgent fix may skip it only by saying why and what was tested instead.
 
 ### Fixed
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.

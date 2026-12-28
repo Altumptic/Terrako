@@ -385,6 +385,17 @@ jobs:
           git fetch --no-tags origin main
           git show "FETCH_HEAD:keys/allowed_signers" > "$RUNNER_TEMP/allowed_signers"
           node scripts/verify-tag.mjs --tag "$TAG" --signers "$RUNNER_TEMP/allowed_signers"
+      # A final tag needs a candidate of its version that has been public long enough and has
+      # the same code, or an "Urgent:" and a "Tested instead:" line in the CHANGELOG (REL-5).
+      - name: A release candidate was public long enough
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | {tag_name, prerelease, draft, published_at}' > "$RUNNER_TEMP/releases.jsonl"
+          node scripts/release.mjs rc-gate --tag "$TAG" --releases "$RUNNER_TEMP/releases.jsonl"
 
   # The command-line tool for Linux and macOS, built natively on each platform. Linux builds
   # are static (musl), so they run on any distribution. Pure Rust, no C toolchain needed.
