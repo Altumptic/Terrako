@@ -166,6 +166,32 @@ mod tests {
     }
 
     #[test]
+    fn imports_nearly_every_program_has_are_not_alarming() {
+        let severity = |import: &str| {
+            let mut bin = Binary::load("t", thunked(import)).unwrap();
+            bin.analyze();
+            let report = bin.triage();
+            (report.capabilities[0].category.clone(), report.capabilities[0].severity.clone())
+        };
+        assert_eq!(severity("RegSetValueExW"), ("Persistence".into(), "info".into()));
+        assert_eq!(severity("CreateServiceW"), ("Persistence".into(), "high".into()));
+        assert_eq!(severity("Sleep"), ("Anti-debug & evasion".into(), "info".into()));
+        assert_eq!(severity("IsDebuggerPresent"), ("Anti-debug & evasion".into(), "medium".into()));
+    }
+
+    #[test]
+    fn section_names_from_the_file_cannot_add_lines_to_the_report() {
+        let mut file = thunked("Sleep");
+        let at = file.windows(6).position(|w| w == b".rdata").unwrap();
+        file[at..at + 8].copy_from_slice(b"upx0\n\x1b[m");
+        let mut bin = Binary::load("t", file).unwrap();
+        bin.analyze();
+        let reasons = bin.triage().packer.reasons;
+        assert!(reasons.iter().any(|r| r.starts_with("Known packer section `upx0\\n")), "{reasons:?}");
+        assert!(reasons.iter().all(|r| !r.chars().any(char::is_control)), "{reasons:?}");
+    }
+
+    #[test]
     fn names_compare_without_decoration() {
         assert_eq!(normalize_api("j_CreateFileW"), "CreateFileW");
         assert_eq!(normalize_api("__imp_CreateRemoteThread@12"), "CreateRemoteThread");

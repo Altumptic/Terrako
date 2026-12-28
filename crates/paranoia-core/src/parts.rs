@@ -130,7 +130,8 @@ fn u32_at(data: &[u8], at: usize) -> Option<u32> {
 }
 
 /// Text from the file as it may be shown: control and direction characters become spaces.
-fn clean(s: &str) -> String {
+/// Text from the file made safe to print on one line: no control or direction characters, bounded.
+pub(crate) fn clean(s: &str) -> String {
     let hidden =
         |c: char| c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}');
     s.chars().take(MAX_TEXT).map(|c| if hidden(c) { ' ' } else { c }).collect::<String>().trim().to_string()

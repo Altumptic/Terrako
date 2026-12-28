@@ -655,7 +655,7 @@ fn main() -> Result<()> {
             println!("{} ({} {})", bin.info().file_name, bin.info().format.label(), bin.info().arch.label());
             println!("  toolchain : {} ({tc_comp}{tc_ver}, {})", tc.language, tc.confidence);
             if let Some(m) = &tc.module {
-                println!("  module    : {m}");
+                println!("  module    : {}", m.escape_debug());
             }
             for n in &tc.runtime_notes {
                 println!("  note      : {n}");

@@ -8,6 +8,9 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - "Inside the file" on the About-the-file tab: the version information the file claims (company, product, version), the rights its manifest asks for, its resources with size, entropy and SHA-256, the signature table, data appended after the program, programs and archives found inside it, the Go modules with versions, and the Microsoft build tools (Rich header). A click on an offset shows the bytes there. The same list is `paranoia parts <file>`, and `--extract <dir>` writes the pieces out under names Terrako makes itself.
 
 ### Fixed
+- The triage no longer marks a program "high" for only writing a registry value, or "evasion" above "info" for only sleeping or changing memory protection: nearly every program does. Services and other stronger signs still count.
+- A version number in a manifest (`version="6.0.0.0"`) is no longer listed as an interesting IP address.
+- Section and import names from a file can no longer add lines or terminal color codes to `paranoia triage` and `triage_summary`, and section names there are covered by string redaction.
 - Who uses an import is now right when the call goes through a stub (every ELF program, and thunked or stripped PE): the references of an import list the calling instructions instead of the stub, the triage counts the functions that call it, and functions get their abilities. In the triage JSON and MCP each ability match also lists where it is used (`evidence`, up to 8 addresses).
 - SafeSEH of a 32-bit PE is reported only when the file lists its exception handlers. Before, any load-configuration directory counted, so a file without SafeSEH could be shown as protected.
 - The main module of a Go program is shown. It was never read from real binaries, because their module information is larger than 4 KB and is wrapped in markers that are not text.

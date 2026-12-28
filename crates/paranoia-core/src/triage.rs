@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::evidence::{Evidence, EvidenceKind};
 use crate::facts::{api_family, ApiUse, Facts};
 use crate::model::ToolchainInfo;
+use crate::parts::clean;
 use crate::Binary;
 
 /// Packer or obfuscation assessment.
@@ -233,6 +234,19 @@ const CAP_RULES: &[CapRule] = &[
     },
 ];
 
+/// Imports that nearly every program has: alone they say little (saving a setting is not
+/// persistence, waiting is not evasion), so they are marked `info`.
+const WEAK_ALONE: &[&str] = &["RegSetValueEx", "RegCreateKeyEx", "SHSetValue", "Sleep", "NtDelayExecution", "VirtualProtect", "mprotect"];
+
+/// How much a use of this import alone asks for attention.
+fn severity_of(rule: &CapRule, name: &str) -> &'static str {
+    if WEAK_ALONE.contains(&api_family(name)) {
+        "info"
+    } else {
+        rule.severity
+    }
+}
+
 const PACKER_SECTIONS: &[&str] = &["upx0", "upx1", ".upx", ".aspack", ".vmp0", ".vmp1", ".themida", ".enigma", ".mpress", ".petite"];
 
 fn rule_for_api(name: &str) -> Option<&'static CapRule> {
@@ -260,6 +274,11 @@ fn looks_like_ipv4(s: &str) -> bool {
         while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
             i += 1;
         }
+        // An assembly or file version (`version="6.0.0.0"`, `Version=4.0.0.0`) is not an address.
+        let before = s[..start].trim_end_matches(['"', '\'', ' ']).as_bytes();
+        if before.len() >= 8 && before[before.len() - 8..].eq_ignore_ascii_case(b"version=") {
+            continue;
+        }
         let tok = &s[start..i];
         let mut parts = tok.split('.');
         let nums: Vec<&str> = parts.by_ref().collect();
@@ -276,7 +295,8 @@ fn string_tags(s: &str) -> Vec<String> {
     if low.contains("http://") || low.contains("https://") || low.contains("ws://") || low.contains("wss://") || low.contains("ftp://") {
         tags.push("url".into());
     }
-    if looks_like_ipv4(s) {
+    let xml = low.trim_start().starts_with("<?xml") || low.trim_start().starts_with("<assembly");
+    if !xml && looks_like_ipv4(s) {
         tags.push("ip".into());
     }
     if low.contains("hklm\\")
@@ -309,9 +329,11 @@ fn assess_packer(bin: &Binary) -> PackerVerdict {
 
     for s in &info.sections {
         let low = s.name.trim().to_ascii_lowercase();
+        // The name is chosen by the file's author: escaped, so it stays one line without terminal codes.
+        let name = s.name.chars().take(64).collect::<String>().escape_debug().to_string();
         if PACKER_SECTIONS.iter().any(|p| low == *p || low.starts_with(p)) {
             likely = true;
-            reasons.push(format!("Known packer section `{}`", s.name));
+            reasons.push(format!("Known packer section `{name}`"));
         }
         if s.perms.x {
             if s.entropy > max_exec_entropy {
@@ -319,14 +341,14 @@ fn assess_packer(bin: &Binary) -> PackerVerdict {
             }
             if s.entropy > 7.2 && s.raw_size >= 512 {
                 likely = true;
-                reasons.push(format!("Executable section `{}` has high entropy ({:.2})", s.name, s.entropy));
+                reasons.push(format!("Executable section `{name}` has high entropy ({:.2})", s.entropy));
             } else if s.entropy > 6.8 && s.raw_size >= 512 {
                 review = true;
-                reasons.push(format!("Executable section `{}` has elevated entropy ({:.2})", s.name, s.entropy));
+                reasons.push(format!("Executable section `{name}` has elevated entropy ({:.2})", s.entropy));
             }
             if s.perms.w {
                 review = true;
-                reasons.push(format!("Section `{}` is writable and executable (W+X)", s.name));
+                reasons.push(format!("Section `{name}` is writable and executable (W+X)"));
             }
         }
     }
@@ -383,8 +405,13 @@ pub fn build(bin: &Binary) -> TriageReport {
     let mut cap_groups: BTreeMap<&'static str, (&'static str, Vec<CapabilityMatch>)> = BTreeMap::new();
     for imp in &info.imports {
         let Some(rule) = rule_for_api(&imp.name) else { continue };
-        let entry = cap_groups.entry(rule.category).or_insert((rule.severity, Vec::new()));
-        if entry.1.iter().any(|m| m.name == imp.name && m.address == imp.address) {
+        let severity = severity_of(rule, &imp.name);
+        let entry = cap_groups.entry(rule.category).or_insert((severity, Vec::new()));
+        // A group is as serious as its most serious import.
+        if severity_rank(severity) < severity_rank(entry.0) {
+            entry.0 = severity;
+        }
+        if entry.1.iter().any(|m| m.name == clean(&imp.name) && m.address == imp.address) {
             continue;
         }
         let mut sites = uses.get(&imp.address).filter(|_| imp.address != 0).cloned().unwrap_or_default();
@@ -404,8 +431,8 @@ pub fn build(bin: &Binary) -> TriageReport {
             evidence.push(Evidence::at_address(EvidenceKind::Import, imp.address, &imp.name));
         }
         entry.1.push(CapabilityMatch {
-            name: imp.name.clone(),
-            library: imp.library.clone(),
+            name: clean(&imp.name),
+            library: clean(&imp.library),
             address: imp.address,
             callers: callers.len(),
             evidence,
@@ -453,17 +480,21 @@ pub fn build(bin: &Binary) -> TriageReport {
         // Imports used directly or through a stub, then callees known by name (statically linked).
         let used = own.iter().flat_map(|f| &f.apis).map(|u| u.api.as_str());
         let mut caps: Vec<String> = Vec::new();
-        let mut cap_score = 0usize;
-        for rule in used.chain(callees.iter().map(|c| c.name.as_str())).filter_map(rule_for_api) {
+        let mut weights: BTreeMap<&str, usize> = BTreeMap::new();
+        for name in used.chain(callees.iter().map(|c| c.name.as_str())) {
+            let Some(rule) = rule_for_api(name) else { continue };
+            let weight = match severity_of(rule, name) {
+                "high" => 25,
+                "medium" => 12,
+                _ => 4,
+            };
             if !caps.iter().any(|c| c == rule.category) {
-                cap_score += match rule.severity {
-                    "high" => 25,
-                    "medium" => 12,
-                    _ => 4,
-                };
                 caps.push(rule.category.to_string());
             }
+            let best = weights.entry(rule.category).or_default();
+            *best = (*best).max(weight);
         }
+        let cap_score: usize = weights.values().sum();
         let mut strings: Vec<String> = Vec::new();
         for (address, _) in own.iter().flat_map(|f| &f.strings) {
             let Some(&i) = bin.string_by_va.get(address) else { continue };
@@ -473,12 +504,12 @@ pub fn build(bin: &Binary) -> TriageReport {
             }
         }
         let score = cap_score + strings.len() * 6 + f.xrefs.min(20) * 2 + f.instructions.min(200) / 20;
-        let callee_names: Vec<String> = callees.into_iter().take(8).map(|c| c.name).collect();
+        let callee_names: Vec<String> = callees.into_iter().take(8).map(|c| clean(&c.name)).collect();
         scored_fns.push((
             score,
             TriageFunction {
                 address: f.address,
-                name: f.name.clone(),
+                name: clean(&f.name),
                 size: f.size,
                 instructions: f.instructions,
                 xrefs: f.xrefs,
@@ -515,6 +546,10 @@ mod tests {
         assert!(string_tags("/etc/passwd").contains(&"path".to_string()));
         assert!(string_tags("plain message").is_empty());
         assert!(!looks_like_ipv4("999.1.2.3"));
+        assert!(!looks_like_ipv4("<assemblyIdentity version=\"6.0.0.0\" />"));
+        assert!(!looks_like_ipv4("mscorlib, Version=4.0.0.0, Culture=neutral"));
+        assert!(looks_like_ipv4("version=6.0.0.0 server=10.0.0.1"));
+        assert!(!string_tags("<?xml version='1.0'?><a v='1.2.3.4'/>").contains(&"ip".to_string()));
         assert!(!looks_like_ipv4("1.2.3"));
     }
 
