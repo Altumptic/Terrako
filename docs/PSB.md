@@ -91,6 +91,7 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | Pinned dependencies | ✅ | `Cargo.lock`, `package-lock.json`; GitHub Actions pinned to commit SHAs |
 | Audit in CI, critical CVEs block release | ✅ | `audit` job: `cargo audit`, and `npm audit` through `scripts/npm-audit-gate.mjs` (any advisory fails; none is accepted today, and an accepted one would carry an expiry date); the publish job depends on it |
 | CI secrets short-lived | ✅ | Signing and attestations use OIDC; release job has the only write permissions |
+| Release build apart from outside code (1.2, REL-9) | ✅ | No `pull_request_target`, no cache in the jobs that build a release, write rights only in `publish`, which installs nothing: `scripts/workflow-policy.test.mjs` |
 | Second pair of eyes on security diffs | ⚠️ | Single-maintainer project: security-relevant changes are recorded in commit messages and release notes (founder sign-off) |
 | Negative tests for untrusted input | ✅ | Noise and mutation tests in `paranoia-core` (decoders, loaders, type and `.pat` parsers) |
 

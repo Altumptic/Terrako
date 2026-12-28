@@ -393,6 +393,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [engine, release-metadata]
     runs-on: ${{ matrix.os }}
+    # Signing secrets belong in the `release` environment (v* tags only). A manual run has none.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     strategy:
       fail-fast: true
       matrix:
@@ -446,6 +448,7 @@ jobs:
         if: matrix.name != 'macos-x64'
         with:
           node-version: 22
+          package-manager-cache: false
       # Smoke test where the binary runs natively (not the Intel build on an Apple Silicon runner).
       - name: Check
         if: matrix.name != 'macos-x64'
@@ -474,6 +477,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [engine, release-metadata]
     runs-on: windows-latest
+    # Signing secrets belong in the `release` environment (v* tags only). A manual run has none.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -512,6 +517,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Check
         shell: bash
         run: |
@@ -536,6 +542,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [release-metadata]
     runs-on: ${{ matrix.os }}
+    # Signing secrets belong in the `release` environment (v* tags only). A manual run has none.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -565,6 +573,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Build engine
         shell: bash
         run: |
@@ -677,7 +686,7 @@ jobs:
               test -f "out/Terrako-$version-portable.exe"
               if [ -n "${CSC_LINK:-}" ]; then
                 pwsh -NoProfile -Command '
-                  foreach ($f in @("out/Terrako-Setup-'"$version"'.exe", "out/Paranoia-'"$version"'-portable.exe", "'"$engine"'")) {
+                  foreach ($f in @("out/Terrako-Setup-'"$version"'.exe", "out/Terrako-'"$version"'-portable.exe", "'"$engine"'")) {
                     $sig = Get-AuthenticodeSignature $f
                     if ($sig.Status -ne "Valid") { throw "$f Authenticode status: $($sig.Status)" }
                     Write-Host "Authenticode OK: $f"
@@ -787,13 +796,61 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The two SBOMs, made with read rights only: the job that signs installs no packages.
+  # One lists the Rust crates of Cargo.lock, one the npm packages of the lock file, development
+  # dependencies included on purpose: Electron and the UI libraries are devDependencies that end
+  # up inside the app.
+  sbom:
+    name: SBOM
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [release-metadata]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: File names
+        shell: bash
+        run: |
+          mkdir sbom
+          # A branch name can hold a slash (workflow_dispatch from feature/x); a tag never does.
+          echo "SBOM_NAME=terrako-${GITHUB_REF_NAME//\//-}" >> "$GITHUB_ENV"
+      - name: SBOM — Rust crates (CycloneDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: Cargo.lock
+          format: cyclonedx-json
+          output-file: sbom/${{ env.SBOM_NAME }}-rust.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      # Only the installed dependency tree is needed for `npm sbom`, not Electron's binaries.
+      - name: Install npm dependencies for the SBOM
+        working-directory: apps/desktop
+        run: npm ci --ignore-scripts
+      - name: SBOM — npm packages (CycloneDX)
+        shell: bash
+        working-directory: apps/desktop
+        run: npm sbom --sbom-format cyclonedx --sbom-type application > "../../sbom/$SBOM_NAME-npm.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/*.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+
   # One publish job for every platform: collect the smoke-tested packages, checksum all of them,
   # sign the checksums with Sigstore, attest provenance and both SBOMs, and create the release.
+  # It alone can write or sign, so it installs no packages and restores no cache (Strata REL-9).
   publish:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [engine, thumb-qemu, x86-native, gcc-native, gcc-cross, cpp-classes, frontend, audit, release-metadata, cli, cli-windows, desktop]
+    needs: [engine, thumb-qemu, x86-native, gcc-native, gcc-cross, cpp-classes, frontend, audit, release-metadata, cli, cli-windows, desktop, sbom]
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write # upload release assets
       id-token: write # Sigstore keyless signing and attestations (OIDC, no stored keys)
@@ -805,6 +862,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Collect desktop packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -817,6 +875,11 @@ jobs:
           pattern: cli-*
           path: release
           merge-multiple: true
+      - name: Collect the SBOMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: release
       - name: List release files
         run: ls -l release
       # The notes are the CHANGELOG section plus the download table and verification steps.
@@ -838,25 +901,6 @@ jobs:
           actual=$(wc -l < SHA256SUMS)
           echo "packages: $expected, checksums: $actual"
           test "$expected" -eq "$actual"
-      # Two SBOMs: Rust crates from Cargo.lock, and npm packages from the lockfile. The npm
-      # one includes development dependencies on purpose: Electron and the UI libraries are
-      # devDependencies that end up inside the app.
-      - name: SBOM — Rust crates (CycloneDX)
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          file: Cargo.lock
-          format: cyclonedx-json
-          output-file: release/terrako-${{ github.ref_name }}-rust.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
-      # Only the installed dependency tree is needed for `npm sbom`, not Electron's binaries.
-      - name: Install npm dependencies for the SBOM
-        working-directory: apps/desktop
-        run: npm ci --ignore-scripts
-      - name: SBOM — npm packages (CycloneDX)
-        shell: bash
-        working-directory: apps/desktop
-        run: npm sbom --sbom-format cyclonedx --sbom-type application > "../../release/terrako-${{ github.ref_name }}-npm.cdx.json"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.3

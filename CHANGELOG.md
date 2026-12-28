@@ -12,6 +12,8 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
   security fix. The build runs no install scripts of npm packages.
 - The release workflow can now refuse a tag that a maintainer did not sign. It starts to do so once the
   maintainer's key is added to `keys/allowed_signers`; until then release tags stay unsigned.
+- The job that signs a release installs no packages any more: the lists of components (SBOMs) are made in a
+  separate job that cannot write or sign.
 
 ### Fixed
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.

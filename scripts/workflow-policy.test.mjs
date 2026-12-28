@@ -58,3 +58,60 @@ test("a release is uploaded as a draft, published when complete, and checked for
   assert.match(ci, /--draft=false --prerelease --latest=false/);
   assert.match(ci, /gh release verify-asset "\$TAG"/);
 });
+
+/** The jobs of ci.yml as { name: text }. */
+function jobs() {
+  const body = code(read(".github/workflows/ci.yml")).join("\n").split(/^jobs:$/m)[1];
+  const parts = body.split(/^ {2}([a-z0-9-]+):$/m).slice(1);
+  return Object.fromEntries(parts.flatMap((p, i) => (i % 2 ? [] : [[p, parts[i + 1]]])));
+}
+/** The jobs that build, describe or publish what users download. */
+const RELEASE_JOBS = ["cli", "cli-windows", "desktop", "sbom", "publish"];
+
+test("every outside action is pinned to a commit, and no workflow runs on pull_request_target", () => {
+  for (const w of workflows) {
+    for (const line of code(w.text)) {
+      const use = /^\s*(?:- )?uses:\s*(\S+)/.exec(line)?.[1];
+      if (use && !use.startsWith("./")) assert.match(use, /@[0-9a-f]{40}$/, `${w.name}: ${use}`);
+      assert.doesNotMatch(line, /pull_request_target/, w.name);
+    }
+  }
+});
+
+test("release jobs restore no cache and wait for the version and tag checks", () => {
+  const all = jobs();
+  for (const name of RELEASE_JOBS) {
+    const job = all[name];
+    assert.ok(job, `job ${name} is missing`);
+    assert.doesNotMatch(job, /actions\/cache|rust-cache|cache: npm/, name);
+    assert.match(job, /needs: \[[^\]]*release-metadata[^\]]*\]/, name);
+    const nodes = job.split("actions/setup-node@").slice(1);
+    for (const step of nodes) assert.match(step.split(/\n {6}- /)[0], /package-manager-cache: false/, name);
+  }
+});
+
+test("only the publish job can write or sign, and it installs nothing", () => {
+  assert.match(read(".github/workflows/ci.yml"), /^permissions:\n {2}contents: read\n/m);
+  for (const [name, job] of Object.entries(jobs())) {
+    if (name !== "publish") assert.doesNotMatch(job, /permissions:|: write\b/, name);
+  }
+  assert.doesNotMatch(jobs().publish, /(^|[\s;&|(])(npm|npx|cargo|pip)\s/m);
+  assert.match(jobs().publish, /needs: \[[^\]]*\bsbom\b/);
+});
+
+test("a job that reads a signing secret or publishes uses the release environment", () => {
+  for (const [name, job] of Object.entries(jobs())) {
+    if (!/secrets\./.test(job) && name !== "publish") continue;
+    assert.match(job, /^ {4}environment: (release$|\$\{\{ startsWith\(github\.ref, 'refs\/tags\/v'\) && 'release' \|\| '' \}\}$)/m, name);
+  }
+});
+
+test("the Windows signature check names the files the build produces", () => {
+  const desktop = jobs().desktop;
+  const built = [...desktop.matchAll(/test -f "(out\/[^"]+)"/g)].map((m) => m[1]);
+  const list = /foreach \(\$f in @\((.*?)\)\)/.exec(desktop)?.[1];
+  assert.ok(list, "no signature check found");
+  const checked = [...list.replaceAll(`'"$version"'`, "$version").matchAll(/"(out\/[^"]+)"/g)].map((m) => m[1]);
+  assert.equal(checked.length, 2);
+  for (const file of checked) assert.ok(built.includes(file), `${file} is never built (${built.join(", ")})`);
+});

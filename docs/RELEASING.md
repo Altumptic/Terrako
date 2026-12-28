@@ -57,6 +57,10 @@ git config user.signingkey ~/.ssh/terrako_release.pub
 
 Add the public key to `keys/allowed_signers` on `main` (the line format is in the file) and to GitHub as a *signing* key. The *Release metadata* job reads the file from `main` and refuses a tag that is unsigned, lightweight, signed by another key, named differently from the object that was signed, or not on the commit being built (`scripts/verify-tag.mjs`). While the file lists no key the job only warns (PSB-EX-9); after 30 April 2027 it fails.
 
+## Build rights
+
+Only the publish job can write to the repository or sign (`contents`, `id-token` and `attestations` write). It installs no packages and restores no cache; the SBOMs are made in a job with read rights. The build jobs restore no cache either. Jobs that read a signing secret, and the publish job, run in the `release` environment on tags. `scripts/workflow-policy.test.mjs` fails CI when one of these rules is broken.
+
 ## Renaming
 
 The product is now called Terrako (formerly Paranoia). v0.10.0 and earlier verify with `Altumptic/paranoia`, v0.11.0 and later with `Altumptic/Terrako` (see [VERIFY.md](VERIFY.md)). Which identifiers still carry the old name is in [RENAME.md](RENAME.md). The title of a GitHub release is `Terrako <tag>` (set in `.github/workflows/ci.yml`), and from the release after v0.11.0 its files are named `Terrako-<version>-*` and `terrako-cli-*`.
