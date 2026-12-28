@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import type { FunctionGraph, GraphBlock } from "../../engine/types";
 import { useT } from "../../i18n";
+import { keyOf } from "../../keys";
 import { hex, useStore } from "../../store";
 import { labelHints } from "./labelHints";
 import { InstructionText, rawTarget } from "./Listing";
@@ -234,17 +235,20 @@ export function GraphView() {
   };
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === " ") {
+    const key = keyOf(e);
+    // Ctrl and Cmd combinations belong to the app, not to the letter.
+    if ((e.ctrlKey || e.metaKey) && /^[a-z;]$/.test(key)) return;
+    if (key === " ") {
       e.preventDefault();
       st().set("centerTab", "disasm");
-    } else if (e.key === "f" || e.key === "F") (moved(), fit());
-    else if (e.key === "+" || e.key === "=") zoomBy(1.2);
-    else if (e.key === "-") zoomBy(1 / 1.2);
-    else if (e.key === "n" || e.key === "N") {
+    } else if (key === "f") (moved(), fit());
+    else if (key === "+" || key === "=") zoomBy(1.2);
+    else if (key === "-") zoomBy(1 / 1.2);
+    else if (key === "n") {
       if (graph) st().set("dialog", { kind: "rename", va: graph.address, initial: graph.name });
-    } else if (e.key === ";" && cursor != null) st().set("dialog", { kind: "comment", va: cursor, initial: "" });
-    else if ((e.key === "x" || e.key === "X") && cursor != null) st().set("xrefsFor", cursor);
-    else if (e.key === "Tab") {
+    } else if (key === ";" && cursor != null) st().set("dialog", { kind: "comment", va: cursor, initial: "" });
+    else if (key === "x" && cursor != null) st().set("xrefsFor", cursor);
+    else if (key === "Tab") {
       e.preventDefault();
       st().set("centerTab", "pseudo");
     }
