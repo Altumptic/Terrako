@@ -286,6 +286,16 @@ test("high contrast overrides every colour token of both base themes", () => {
   }
 });
 
+test("embroidery: both threads stand out from their cloth in every theme", () => {
+  assert.equal(themes.length, 6);
+  for (const { name, t } of themes) {
+    for (const thread of ["--stitch-one", "--stitch-two"]) {
+      const got = ratio(t[thread], t["--stitch-cloth"]);
+      assert.ok(got >= 3, `${name}: ${thread} on --stitch-cloth = ${got.toFixed(2)}:1, needs 3:1`);
+    }
+  }
+});
+
 test("each vyshyvanka theme defines every colour of its base theme, and high contrast covers it", () => {
   for (const [name, selector, base, high] of [
     ["vyshyvanka", DAY, light, ':root[data-contrast="high"]'],

@@ -50,6 +50,9 @@
   --edge-fall: #7a7b70;
   --line-strong: #6f7067;
   --kraft: #8f6040;
+  --stitch-cloth: #f4f0ea;
+  --stitch-one: #0d0e0f;
+  --stitch-two: #c81e2b;
   --veil: #1e1f1d;
   --bg-0: #f8f4e9;
   --bg-1: #e9e0cb;
@@ -158,6 +161,9 @@
     --edge-fall: #838780;
     --line-strong: #7e827a;
     --kraft: #d4a27f;
+    --stitch-cloth: #0d0e0f;
+    --stitch-one: #f4f0ea;
+    --stitch-two: #c81e2b;
     --veil: #000000;
     --bg-0: #1d201e;
     --bg-1: #161917;
@@ -223,6 +229,9 @@
   --edge-fall: #838780;
   --line-strong: #7e827a;
   --kraft: #d4a27f;
+  --stitch-cloth: #0d0e0f;
+  --stitch-one: #f4f0ea;
+  --stitch-two: #c81e2b;
   --veil: #000000;
   --bg-0: #1d201e;
   --bg-1: #161917;
@@ -291,6 +300,9 @@
   --edge-fall: #77736a;
   --line-strong: #6d6a62;
   --kraft: #8f6040;
+  --stitch-cloth: #f7f4ee;
+  --stitch-one: #0d0e0f;
+  --stitch-two: #c81e2b;
   --veil: #0d0e0f;
   --bg-0: #f7f4ee;
   --bg-1: #e8e1d4;
@@ -355,6 +367,9 @@
   --edge-fall: #85817a;
   --line-strong: #807c75;
   --kraft: #d4a27f;
+  --stitch-cloth: #0d0e0f;
+  --stitch-one: #f4f0ea;
+  --stitch-two: #c81e2b;
   --veil: #000000;
   --bg-0: #151617;
   --bg-1: #0d0e0f;
@@ -423,6 +438,9 @@
   --edge-fall: #5a5b52;
   --line-strong: #5a5b52;
   --kraft: #8f6040;
+  --stitch-cloth: #fffdf7;
+  --stitch-one: #141617;
+  --stitch-two: #8a1020;
   --veil: #141617;
   --bg-0: #fffdf7;
   --bg-1: #f4eedd;
@@ -487,6 +505,9 @@
     --edge-fall: #9a978d;
     --line-strong: #9a9d95;
     --kraft: #d4a27f;
+    --stitch-cloth: #0e100f;
+    --stitch-one: #faf6ec;
+    --stitch-two: #ff6b6e;
     --veil: #000000;
     --bg-0: #161917;
     --bg-1: #0e100f;
@@ -551,6 +572,9 @@
   --edge-fall: #9a978d;
   --line-strong: #9a9d95;
   --kraft: #d4a27f;
+  --stitch-cloth: #0e100f;
+  --stitch-one: #faf6ec;
+  --stitch-two: #ff6b6e;
   --veil: #000000;
   --bg-0: #161917;
   --bg-1: #0e100f;
@@ -837,6 +861,31 @@ textarea {
   padding: 24px;
   color: var(--muted);
   text-align: center;
+}
+
+/* Embroidery (src/stitch): a cloth and two threads, flat. It is drawn around the work, never under code. */
+.stitch-square,
+.stitch-band {
+  display: block;
+}
+.stitch-cloth {
+  fill: var(--stitch-cloth);
+}
+.stitch-one,
+.stitch-two {
+  fill: none;
+  stroke-width: 2.6;
+}
+.stitch-one {
+  stroke: var(--stitch-one);
+}
+.stitch-two {
+  stroke: var(--stitch-two);
+}
+/* The small square's viewBox is one unit a stitch, not ten. */
+.stitch-dashes .stitch-one,
+.stitch-dashes .stitch-two {
+  stroke-width: 0.86;
 }
 
 .spinner {
