@@ -87,7 +87,7 @@ The product's identifiers (the `paranoia` command, release file names, configura
 - Flat colour only, in the interface and in the mark: no gradients, glows, shadows or blur. The selected row is a flat translucent terracotta tint (`--sel`), a focused field gets a 2 px accent ring (the accent border plus a 1 px accent outline inside it), so focus changes width and not only hue.
 - Text, including placeholder text, line numbers, metadata and code colours, reaches **4.5:1** on the surfaces the test measures: window, panel, field, hover, and the selected row (`--sel` over the panel and over the window). The active-segment chip carries `--text` only. In high contrast, `--text` and `--text-2` reach **7:1** (and so do `--text-addr`, in practice).
 - Component boundaries and meaningful graphics reach **3:1** (WCAG 1.4.11): `--line-strong` is the field and control outline, `--edge-*` the graph edges, `--ent-*` the entropy bars, `--kraft` the section-map segment. `--line` is a decorative hairline in the standard themes (in high contrast it is a 3:1 line).
-- **No opacity on text.** A quieter tone is a token that already reaches 4.5:1, never `opacity` on a token. Two older rules in views.css still do it (`.lrow.lbl .l-label` and `.cmt-str`, 85 %); the test measures `--syn-label` and `--syn-string` through that opacity.
+- **No opacity on text.** A quieter tone is a token that already reaches 4.5:1, never `opacity` on a token. (The test still measures `--syn-label` and `--syn-string` through the 85 % that two older rules used, as a margin.)
 - **Colour is never the only cue.** Danger always also carries an icon or a word. Graph edges: green for "так" (branch taken), terracotta for "ні" (not taken), with a non-colour cue (arrowhead shape or dash) in the graph view. A protection is a check mark or "не знайдено", not a colour alone.
 - **Code is restrained.** Six colours, no more: normal instructions `--syn-normal`, a call `--syn-call` with its target name `--syn-target`, jumps `--syn-jump`, operands `--syn-operand`, addresses and raw `sub_...` names `--syn-addr`. The selected or current row is a full-width tinted band.
 - Users can change the theme, language, interface size and motion (Preferences), not the colours or typefaces. The theme picker offers System and six themes (light, dark, high contrast light, high contrast dark, vyshyvanka, vyshyvanka night), each card drawn in its own colours; its swatch tokens in `app.css` are kept equal to the theme's tokens by the test.
@@ -173,11 +173,11 @@ Legacy tokens (`--muted`, `--faint`, `--bg-*`, the older `--syn-*`) are measured
 
 ### What still falls short
 
-Pinned in `contrast.test.mjs` with the lowest measured value, so it cannot get worse unnoticed. All of these are tints in views.css, and the fix is in the views (a lighter tint), not darker tokens:
+One tint in `views.css`, pinned in `contrast.test.mjs` at the lowest measured value, so it cannot get worse unnoticed:
 
-- The debugger PC row paints `--warn` at 22 % (`.lrow.ins.pc`, `.gb-line.pc`). The lowest syntax colour on it measures 3.2:1 in light, 3.5:1 in dark and 3.8:1 in light high contrast; dark high contrast passes.
-- The token highlight (`.hl`, the register, mnemonic or symbol you clicked) paints `--warn` at 32 %. The lowest syntax colour on it measures 2.9:1 in light, 2.8:1 in dark, 3.3:1 in light high contrast and 3.8:1 in dark high contrast.
-- `.lrow.lbl .l-label` and `.cmt-str` draw `--syn-label` and `--syn-string` at 85 % opacity. They reach 4.5:1 through it, but the opacity should go.
+- The token highlight (`.hl`: the register, mnemonic or symbol you clicked) is `--warn` at 14 % with a 1 px `--warn` outline that carries the mark. The greyest code colours on it measure 4.38:1 in light, 4.17:1 in dark and 4.46:1 in light high contrast, just under 4.5:1. Dark high contrast and both vyshyvanka themes pass.
+
+The debugger rows (`.lrow.ins.pc`, `.gb-line.pc`, the breakpoint rows) are 8 % tints and pass in every theme.
 
 ## Type scale
 

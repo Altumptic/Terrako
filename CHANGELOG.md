@@ -14,6 +14,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - The window starts in the colours of the theme you last used, not in the colours of an old palette.
 - For Intel HEX, S-record and raw images the fingerprint panel shows the SHA-256 of the file (the one `sha256sum` gives) beside that of the decoded image, and says which size and hashes belong to which. `paranoia info` and the MCP file summary show both too.
 - The sizes of recent files use the decimal separator of the interface language.
+- A breakpoint line in the graph has a lighter tint, so the grey code on it stays readable (4.5:1 or more).
 - Shortcuts work with the Ukrainian keyboard layout: N, X, ;, C, D and the others, and the Ctrl and Alt combinations. They also work with Caps Lock on (Ctrl+B and Ctrl+J did not).
 - Ctrl+P, Ctrl+Y and other combinations no longer also run the single-letter command of the listing, the graph or the pseudocode (Ctrl+P could create a function, Ctrl+Y could open the prototype editor).
 

@@ -135,10 +135,10 @@ function surfaces(t) {
 }
 
 /**
- * Syntax colours that views.css draws with opacity (keep in step with views.css): the colour that
- * reaches the screen is the token mixed with the row behind it, so that is what is measured.
+ * A margin kept from two rules views.css had (85 % on labels and string comments): these tokens are measured
+ * mixed 85 % with the row behind them, which is stricter than what is drawn today.
  */
-const OPACITY = { "--syn-label": 0.85, "--syn-string": 0.85 }; // .lrow.lbl .l-label, .cmt-str
+const OPACITY = { "--syn-label": 0.85, "--syn-string": 0.85 };
 
 /**
  * What still falls short, measured and pinned: `floor` is the lowest ratio seen, so it cannot get
@@ -334,6 +334,23 @@ test("the tokens are flat: no gradients, shadows, glows or blur", () => {
   assert.doesNotMatch(tokenBlocks.join("\n"), /gradient|shadow|glow|blur/i);
   assert.doesNotMatch(css, /gradient\(|box-shadow:|text-shadow:|filter:\s*blur|--accent-glow/);
   assert.match(block(':root[data-contrast="high"] :focus-visible'), /outline:\s*3px solid/);
+});
+
+test("the row tints measured here are the ones views.css draws, and BRAND.md states what falls short", () => {
+  const read = (...p) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), ...p), "utf8");
+  const views = read("..", "src", "styles", "views.css");
+  const tint = (selector) => {
+    const m = new RegExp(`(^|\\n)${selector.replace(/\./g, "\\.")}( \\{|,\\n[^{]*\\{)\\s*background: color-mix\\(in srgb, var\\((--[\\w-]+)\\) (\\d+)%`).exec(views);
+    assert.ok(m, `views.css has no tint for ${selector}`);
+    return `${m[3]} ${m[4]}`;
+  };
+  assert.equal(tint(".hl"), "--warn 14");
+  assert.equal(tint(".lrow.ins.pc"), "--warn 8");
+  assert.equal(tint(".lrow.ins.bp"), "--danger 8");
+  assert.equal(tint(".gb-line.bp"), "--danger 8");
+  const brand = read("..", "..", "..", "docs", "BRAND.md");
+  const short = brand.slice(brand.indexOf("### What still falls short"), brand.indexOf("## Type scale"));
+  for (const [key, { floor }] of Object.entries(EXCEPTIONS)) assert.ok(short.includes(`${floor}:1`), `BRAND.md "What still falls short" does not give ${floor}:1 (${key})`);
 });
 
 test("a focused field differs by width, not only by colour", () => {
