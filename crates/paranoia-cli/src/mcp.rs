@@ -19,6 +19,10 @@ const PROTOCOLS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_TEXT: usize = 60_000;
 /// Largest file `open_binary` reads.
 const MAX_FILE: u64 = 1 << 30;
+/// Longest name, comment and C type a write tool accepts, in characters.
+const MAX_NAME: usize = 512;
+const MAX_COMMENT: usize = 4096;
+const MAX_TYPE: usize = 1024;
 
 const INSTRUCTIONS: &str = "Terrako analyses executables locally (PE, ELF, Mach-O; x86/x64, AArch64, ARM, RISC-V, MIPS, PowerPC). \
 Start with open_binary, then list_functions or search, then decompile / disassemble / xrefs_to a function. \
@@ -131,21 +135,31 @@ impl Server {
         })
     }
 
-    /// Writes the binary's annotations to the workspace after a change. On failure the
-    /// change is undone, so memory and disk never disagree.
-    fn persist(&mut self, i: usize, before: paranoia_core::Annotations) -> Result<(), ToolError> {
-        if self.workspace.is_none() {
-            return Ok(());
+    /// Makes one change to binary `i`. With a workspace, the store is held throughout: the saved
+    /// record is read again first, so that what the app saved since the file was opened is kept,
+    /// then the change is made and written back. A change that cannot be saved is undone, so
+    /// memory and disk never disagree.
+    fn write<T>(&mut self, i: usize, change: impl FnOnce(&mut Binary) -> Result<T, ToolError>) -> Result<T, ToolError> {
+        let store = self.store()?;
+        let loaded = &mut self.bins[i];
+        if let Some(s) = &store {
+            if let Some(saved) = s.annotations(&loaded.sha256)? {
+                let saved = serde_json::from_value(saved)
+                    .map_err(|e| ToolError(format!("the workspace record for this file could not be read ({e}); nothing was changed")))?;
+                loaded.bin.replace_annotations(saved);
+            }
         }
-        let saved = self.store().and_then(|s| {
-            let s = s.expect("workspace set");
-            let value = serde_json::to_value(self.bins[i].bin.annotations())?;
-            s.set_annotations(&self.bins[i].sha256, &value).map_err(ToolError::from)
+        let before = loaded.bin.annotations().clone();
+        let result = change(&mut loaded.bin).and_then(|done| {
+            if let Some(s) = &store {
+                s.set_annotations(&loaded.sha256, &serde_json::to_value(loaded.bin.annotations())?)?;
+            }
+            Ok(done)
         });
-        if saved.is_err() {
-            self.bins[i].bin.set_annotations(before);
+        if result.is_err() {
+            loaded.bin.replace_annotations(before);
         }
-        saved
+        result
     }
 
     /// Redacts (when asked), clips and records one tool answer. If the ledger cannot be
@@ -805,11 +819,8 @@ impl Server {
                     out.push_str(&format!("{:#x}  {} -> {}  ({how}, from {})\n", r.address, r.current, r.known.name, r.known.source));
                 }
                 if apply && !found.is_empty() {
-                    let before = self.bins[i].bin.annotations().clone();
-                    let b = &mut self.bins[i].bin;
-                    b.checkpoint();
-                    let renamed = found.iter().filter(|r| b.apply_known(r.address, &r.known, r.exact).renamed).count();
-                    self.persist(i, before)?;
+                    let renamed =
+                        self.write(i, |b| Ok(found.iter().filter(|r| b.apply_known(r.address, &r.known, r.exact).renamed).count()))?;
                     out.push_str(&format!("Applied: {renamed} functions renamed.\n"));
                 }
                 Ok(out)
@@ -841,51 +852,51 @@ impl Server {
             }
             "rename" | "set_comment" | "rename_variable" | "set_prototype" | "set_var_type" => {
                 let i = self.index(a)?;
-                let before = self.bins[i].bin.annotations().clone();
-                let b = &mut self.bins[i].bin;
-                let done = match name {
-                    "rename" => {
-                        let va = resolve(b, str_arg(a, "address")?)?;
-                        let n = str_arg(a, "name")?.trim().to_string();
-                        b.rename(va, &n);
-                        if n.is_empty() {
-                            format!("Name at {va:#x} restored.")
-                        } else {
-                            format!("{va:#x} is now {n}.")
+                check_write(name, a)?;
+                let done = self.write(i, |b| {
+                    Ok(match name {
+                        "rename" => {
+                            let va = resolve(b, str_arg(a, "address")?)?;
+                            let n = str_arg(a, "name")?.trim().to_string();
+                            b.rename(va, &n);
+                            if n.is_empty() {
+                                format!("Name at {va:#x} restored.")
+                            } else {
+                                format!("{va:#x} is now {n}.")
+                            }
                         }
-                    }
-                    "set_comment" => {
-                        let va = resolve(b, str_arg(a, "address")?)?;
-                        b.set_comment(va, str_arg(a, "text")?);
-                        format!("Comment at {va:#x} saved.")
-                    }
-                    "set_prototype" => {
-                        let va = resolve(b, str_arg(a, "address")?)?;
-                        let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
-                        let proto = str_arg(a, "prototype")?;
-                        b.set_prototype(f, proto).map_err(ToolError)?;
-                        if proto.trim().is_empty() {
-                            format!("Prototype at {f:#x} removed.")
-                        } else {
-                            format!("Prototype at {f:#x} set.")
+                        "set_comment" => {
+                            let va = resolve(b, str_arg(a, "address")?)?;
+                            b.set_comment(va, &str_arg(a, "text")?.replace("\r\n", "\n"));
+                            format!("Comment at {va:#x} saved.")
                         }
-                    }
-                    "set_var_type" => {
-                        let va = resolve(b, str_arg(a, "function")?)?;
-                        let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
-                        let (var, ty) = (str_arg(a, "variable")?, str_arg(a, "type")?);
-                        b.set_var_type(f, var, ty);
-                        format!("In {f:#x}, type of {var} updated.")
-                    }
-                    _ => {
-                        let va = resolve(b, str_arg(a, "function")?)?;
-                        let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
-                        let (var, n) = (str_arg(a, "variable")?, str_arg(a, "name")?);
-                        b.set_var_name(f, var, n).map_err(ToolError)?;
-                        format!("In {f:#x}, {var} is now {}.", if n.trim().is_empty() { var } else { n.trim() })
-                    }
-                };
-                self.persist(i, before)?;
+                        "set_prototype" => {
+                            let va = resolve(b, str_arg(a, "address")?)?;
+                            let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
+                            let proto = str_arg(a, "prototype")?;
+                            b.set_prototype(f, proto).map_err(ToolError)?;
+                            if proto.trim().is_empty() {
+                                format!("Prototype at {f:#x} removed.")
+                            } else {
+                                format!("Prototype at {f:#x} set.")
+                            }
+                        }
+                        "set_var_type" => {
+                            let va = resolve(b, str_arg(a, "function")?)?;
+                            let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
+                            let (var, ty) = (str_arg(a, "variable")?, str_arg(a, "type")?);
+                            b.set_var_type(f, var, ty);
+                            format!("In {f:#x}, type of {var} updated.")
+                        }
+                        _ => {
+                            let va = resolve(b, str_arg(a, "function")?)?;
+                            let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
+                            let (var, n) = (str_arg(a, "variable")?, str_arg(a, "name")?);
+                            b.set_var_name(f, var, n).map_err(ToolError)?;
+                            format!("In {f:#x}, {var} is now {}.", if n.trim().is_empty() { var } else { n.trim() })
+                        }
+                    })
+                })?;
                 Ok(if self.workspace.is_some() {
                     format!("{done} Saved to the workspace; the Terrako app shows it next time it opens the file.")
                 } else {
@@ -1292,6 +1303,53 @@ fn str_arg<'a>(a: &'a Value, key: &str) -> Result<&'a str, ToolError> {
     a.get(key).and_then(Value::as_str).ok_or_else(|| ToolError(format!("missing string argument `{key}`")))
 }
 
+/// Characters that show as nothing, or that reorder or split the text around them.
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
+/// What an agent saves ends up in listings that the analyst, and the next model, read. It must
+/// not be able to forge or hide lines there. `lines` allows line breaks and tabs.
+fn check_text(what: &str, text: &str, max: usize, lines: bool) -> Result<(), ToolError> {
+    let text = text.trim();
+    if text.chars().count() > max {
+        return Err(ToolError(format!("{what} is longer than {max} characters")));
+    }
+    let allowed = |c: char| lines && matches!(c, '\n' | '\t');
+    match text.chars().find(|&c| !allowed(c) && (c.is_control() || invisible(c))) {
+        Some(c) => Err(ToolError(format!("{what} may not contain U+{:04X} (control and invisible characters are refused)", u32::from(c)))),
+        None => Ok(()),
+    }
+}
+
+/// Refuses unreasonable arguments of a write tool before anything is read or changed.
+/// Prototypes and variable names are also parsed by the analysis itself.
+fn check_write(tool: &str, a: &Value) -> Result<(), ToolError> {
+    match tool {
+        "rename" => check_text("a name", str_arg(a, "name")?, MAX_NAME, false),
+        "set_comment" => check_text("a comment", &str_arg(a, "text")?.replace("\r\n", "\n"), MAX_COMMENT, true),
+        "set_prototype" => check_text("a prototype", str_arg(a, "prototype")?, MAX_TYPE, false),
+        "rename_variable" => check_text("a variable name", str_arg(a, "name")?, MAX_NAME, false),
+        "set_var_type" => {
+            let var = str_arg(a, "variable")?;
+            if var.len() > 32 || !paranoia_core::is_generated_var(var) {
+                return Err(ToolError("`variable` is a pseudocode variable such as a1, v3 or var_8".into()));
+            }
+            let ty = str_arg(a, "type")?;
+            check_text("a type", ty, MAX_TYPE, false)?;
+            match ty.trim().chars().find(|&c| !(c.is_ascii_alphanumeric() || " _*&()[]<>,.:".contains(c))) {
+                Some(c) => Err(ToolError(format!("`{}` cannot appear in a C type", c.escape_default()))),
+                None => Ok(()),
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
 fn matches_filter(a: &Value, text: &str) -> bool {
     match a.get("filter").and_then(Value::as_str).map(str::trim) {
         Some(f) if !f.is_empty() => text.to_lowercase().contains(&f.to_lowercase()),
@@ -1605,6 +1663,92 @@ mod tests {
         drop(again);
         drop(s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_write_keeps_what_the_app_saved_meanwhile() {
+        let (_, exe) = server(true);
+        let dir = std::env::temp_dir().join(format!("paranoia-mcp-lost-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ws = dir.join("workspace.redb");
+        let mut s = Server::new(Config {
+            roots: vec![exe.parent().unwrap().to_path_buf()],
+            allow_writes: true,
+            workspace: Some(ws.clone()),
+            ..Config::default()
+        })
+        .unwrap();
+        call(&mut s, "open_binary", json!({ "path": exe.to_string_lossy() }));
+        let entry = s.bins[0].bin.info().entry;
+        let sha = s.bins[0].sha256.clone();
+        let read = || paranoia_db::Store::open(&ws).unwrap().annotations(&sha).unwrap().unwrap();
+
+        // The agent has the file open; the analyst opens the app, comments, renames and closes it.
+        let mut theirs = paranoia_core::Annotations::default();
+        theirs.comments.insert(entry, "the analyst's comment".into());
+        theirs.names.insert(entry + 1, "the_analysts_name".into());
+        paranoia_db::Store::open(&ws).unwrap().set_annotations(&sha, &serde_json::to_value(&theirs).unwrap()).unwrap();
+
+        let (err, t) = call(&mut s, "rename", json!({ "address": format!("{entry:#x}"), "name": "agent_named_this" }));
+        assert!(!err, "{t}");
+        let saved = read().to_string();
+        for part in ["the analyst's comment", "the_analysts_name", "agent_named_this"] {
+            assert!(saved.contains(part), "{part} is missing: {saved}");
+        }
+
+        // A record that cannot be read is left alone.
+        let broken = json!({ "names": "not a map" });
+        paranoia_db::Store::open(&ws).unwrap().set_annotations(&sha, &broken).unwrap();
+        let (err, t) = call(&mut s, "set_comment", json!({ "address": format!("{entry:#x}"), "text": "new" }));
+        assert!(err && t.contains("could not be read"), "{t}");
+        assert_eq!(read(), broken);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_tools_refuse_unreasonable_text() {
+        let (mut s, exe) = server(true);
+        call(&mut s, "open_binary", json!({ "path": exe.to_string_lossy() }));
+        let entry = format!("{:#x}", s.bins[0].bin.info().entry);
+        let name = |n: &str| ("rename", json!({ "address": entry, "name": n }));
+        let comment = |t: &str| ("set_comment", json!({ "address": entry, "text": t }));
+        let var_type = |v: &str, t: &str| ("set_var_type", json!({ "function": entry, "variable": v, "type": t }));
+        let before = s.bins[0].bin.annotations().clone();
+        for (tool, a) in [
+            name("main\n0x401000  safe_function"),
+            name("a\u{202e}b"),
+            name("zero\u{200b}width"),
+            name("esc\u{1b}[2J"),
+            name(&"n".repeat(MAX_NAME + 1)),
+            comment("harmless\u{2066}hidden"),
+            comment("bell\u{7}"),
+            comment("line\u{2028}separator"),
+            comment("a\rb"),
+            comment(&"c".repeat(MAX_COMMENT + 1)),
+            var_type("a1", "int\n// forged"),
+            var_type("a1", "int \u{202e}x"),
+            var_type("a1", "int; system(\"x\")"),
+            var_type("a1", &"i".repeat(MAX_TYPE + 1)),
+            var_type("x\ny", "int"),
+            ("set_prototype", json!({ "address": entry, "prototype": "int f(\nint a)" })),
+            ("rename_variable", json!({ "function": entry, "variable": "a1", "name": "a\nb" })),
+        ] {
+            let (err, t) = call(&mut s, tool, a.clone());
+            assert!(err, "{tool} {a} was accepted: {t}");
+        }
+        assert_eq!(s.bins[0].bin.annotations(), &before);
+        // Ordinary text is kept, with Windows line ends in a comment made plain ones.
+        for (tool, a) in [
+            name("std::vector<int, std::allocator<int> >::push_back"),
+            comment("Перший рядок\r\n\tдругий"),
+            var_type("a1", "unsigned char *[4]"),
+        ] {
+            let (err, t) = call(&mut s, tool, a.clone());
+            assert!(!err, "{tool} {a}: {t}");
+        }
+        let entry = s.bins[0].bin.info().entry;
+        assert_eq!(s.bins[0].bin.annotations().comments[&entry], "Перший рядок\n\tдругий");
     }
 
     #[test]

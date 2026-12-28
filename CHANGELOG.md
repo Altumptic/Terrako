@@ -15,7 +15,14 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - SafeSEH of a 32-bit PE is reported only when the file lists its exception handlers. Before, any load-configuration directory counted, so a file without SafeSEH could be shown as protected.
 - The main module of a Go program is shown. It was never read from real binaries, because their module information is larger than 4 KB and is wrapped in markers that are not text.
 - A PE file with a broken export, import, resource, exception, certificate, relocation, debug, TLS, load configuration or .NET directory now opens, with a warning that names the broken part. Before, the whole file was refused as "malformed PE file"; malware and cut-off signed files hit this.
+- When the app cannot open its workspace (another program holds it, or a newer Terrako wrote it), it now says that names and comments are not being saved. Before, saving seemed to work and the work was lost on closing.
+- `paranoia mcp --workspace` no longer overwrites names and comments that the app saved after the agent opened the file.
+- An edit that is refused (a bad prototype, bad hex in a patch, a function where there is no code) no longer adds an empty undo step or throws away what you could redo. Making a function where there is no code no longer leaves the address marked as one.
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
+- Debugger breakpoints no longer corrupt the debugged program: a breakpoint on the entry point, "run to" an address that has a breakpoint (or a second "run to" after stopping on the way), and on Linux a step from a breakpoint set on the current line.
+- Breakpoints set or cleared while the program is running now take effect: on Linux they did not, and on Windows programs loaded at their preferred address they were not planted.
+- On Windows, a program paused with Pause can be continued again; it stayed frozen.
+- Opening a Java `.class` file now says that it is one. It was reported as a broken Mach-O file.
 
 ## 0.12.0 — 2026-12-28
 

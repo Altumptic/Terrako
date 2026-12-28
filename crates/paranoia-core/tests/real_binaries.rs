@@ -1416,6 +1416,26 @@ fn thousands_of_variables_stay_fast() {
     assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
 }
 
+/// A Java class file shares its first four bytes with a universal Mach-O; it was reported as a
+/// broken Mach-O.
+#[test]
+fn a_java_class_file_is_named_as_one() {
+    // magic, minor version, major version (45: Java 1.1, 52: Java 8, 69: Java 25), constant pool
+    for (minor, major) in [(3u16, 45u16), (0, 52), (0xffff, 69)] {
+        let mut bytes = vec![0xca, 0xfe, 0xba, 0xbe];
+        bytes.extend(minor.to_be_bytes());
+        bytes.extend(major.to_be_bytes());
+        bytes.resize(64, 0);
+        let error = paranoia_core::Binary::load("Main.class", bytes).err().expect("not a native program").to_string();
+        assert!(error.contains("Java class file") && !error.contains("Mach-O"), "{error}");
+    }
+    // A universal Mach-O with two architectures is still read as Mach-O.
+    let mut fat = vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2];
+    fat.resize(64, 0);
+    let error = paranoia_core::Binary::load("fat", fat).err().expect("its slices are empty").to_string();
+    assert!(error.contains("Mach-O"), "{error}");
+}
+
 /// A universal (fat) Mach-O header whose architecture count is corrupt (0xcffaedfe, four billion)
 /// made loading iterate over billions of entries before failing; found by `fuzz/` (`load`).
 #[test]

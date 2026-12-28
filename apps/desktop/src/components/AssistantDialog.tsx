@@ -37,6 +37,15 @@ function useEsc(open: boolean, close: () => void) {
   });
 }
 
+/** `host:port` as the main process reads it, or "" while the address is incomplete. */
+function hostOf(endpoint: string): string {
+  try {
+    return new URL(endpoint.trim()).host;
+  } catch {
+    return "";
+  }
+}
+
 const cleanError = (e: unknown) => (e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(e));
 
 /** Assistant → Settings: which model server to use. Off until an endpoint is set. */
@@ -77,6 +86,10 @@ export function AiSettingsDialog() {
   useModal(ref, open && !!desktop);
 
   if (!open || !desktop) return null;
+  // A saved key belongs to one server: say whether the address in the field is that server.
+  const formHost = hostOf(endpoint);
+  const keyHere = !!cur?.keyHost && cur.keyHost === formHost;
+  const keyElsewhere = !!cur?.keyHost && !!formHost && !keyHere;
   const remote = endpoint.trim() !== "" && !/^https?:\/\/(localhost|127(\.\d+){3}|\[::1\])(:|\/|$)/i.test(endpoint.trim());
 
   /** Saves the fields (a remote host is confirmed natively) and runs `then` on success. */
@@ -158,16 +171,17 @@ export function AiSettingsDialog() {
           </datalist>
         </label>
         <label className="ai-field">
-          <span>{t("dlg.ai.key")} {cur?.hasKey && <em className="muted">{t("dlg.ai.keySaved")}</em>}</span>
+          <span>{t("dlg.ai.key")} {keyHere && <em className="muted">{t("dlg.ai.keySaved")}</em>}</span>
           <input
             className="input mono"
             type="password"
             value={key}
-            placeholder={cur?.hasKey ? t("dlg.ai.keyKeep") : t("dlg.ai.keyNone")}
+            placeholder={keyHere ? t("dlg.ai.keyKeep") : t("dlg.ai.keyNone")}
             autoComplete="off"
             onChange={(e) => setKey(e.target.value)}
           />
         </label>
+        {keyElsewhere && <div className="muted small">{t("dlg.ai.keyOtherServer", { host: cur.keyHost })}</div>}
         {cur && !cur.encryption && <div className="muted small">{t("dlg.ai.noEncryption")}</div>}
         <div className="ai-presets-head muted small">{t("dlg.ai.privacy")}</div>
         <label className="ai-check">
@@ -214,7 +228,7 @@ export function AiSettingsDialog() {
           </button>
         </div>
         <div className="modal-actions">
-          {cur?.hasKey ? (
+          {cur?.keyHost ? (
             <button className="btn sm" disabled={busy} onClick={() => run(undefined, true)}>
               {t("dlg.ai.removeKey")}
             </button>

@@ -96,6 +96,7 @@ pub use nav::{CallGraph, CallNode, InsnPatch, NameEntry};
 pub use parts::FileParts;
 pub use pdbsym::PdbReport;
 pub use pseudo::{PseudoLine, Pseudocode};
+pub use pseudo_types::is_generated_var;
 pub use rtti::{CppClass, VTable};
 pub use tools::{parse_pattern, Callee, Hit, SearchKind};
 pub use triage::{CapabilityCluster, CapabilityMatch, FunctionBreakdown, PackerVerdict, TriageFunction, TriageReport, TriageString};
@@ -109,6 +110,8 @@ use loader::{MapRange, Seed};
 pub enum Error {
     #[error("unrecognized file format (expected PE, ELF or Mach-O; for firmware or a raw image, give its architecture)")]
     UnknownFormat,
+    #[error("this is a Java class file (Java bytecode), not a native program, and Terrako cannot analyze it")]
+    JavaClass,
     #[error("this is an {0} file: it has addresses but not the architecture, so say which CPU it is for")]
     NeedsRawOptions(&'static str),
     #[error("malformed {0} file: {1}")]
@@ -128,7 +131,7 @@ pub struct SvdReport {
 }
 
 /// User-authored annotations, persisted per file hash by the front-ends.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Annotations {
     #[serde(default)]
     pub names: BTreeMap<u64, String>,
@@ -1180,6 +1183,9 @@ impl Binary {
             vars.remove(var);
         } else {
             vars.insert(var.to_string(), ty.to_string());
+        }
+        if vars.is_empty() {
+            self.annotations.var_types.remove(&va);
         }
     }
 

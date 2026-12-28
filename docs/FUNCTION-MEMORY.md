@@ -31,7 +31,7 @@ paranoia workspace export sample.exe notes.json  # export one binary's annotatio
 paranoia workspace import sample.exe notes.json  # merge annotations back into workspace.redb
 ```
 
-`sync-export` writes only into an empty place or an earlier export, and removes only files that this database wrote there itself: a colleague's files you pulled but have not imported stay. `workspace import` adds every kind of annotation the file holds (names, comments, functions, data items, patches, types, prototypes and the rest); where both sides say something about the same address, yours is kept.
+`sync-export` writes only into an empty place or an earlier export, and removes only files that this database wrote there itself: a colleague's files you pulled but have not imported stay. A shared folder is not trusted: export refuses to write through a link, and import reads only ordinary files (links are counted and skipped), at most 1 MiB each, and names the file it cannot read, such as one with Git conflict markers left in it. `workspace import` adds every kind of annotation the file holds (names, comments, functions, data items, patches, types, prototypes and the rest); where both sides say something about the same address, yours is kept.
 
 `recall --apply` writes the names, comments, variable names and types into the app's workspace. It also adds the struct and enum declarations the typed variables need to the open file's Local Types, so a variable typed `PKT *` renders as `PKT *` and keeps its `p->field` accesses. A type the file already defines is kept as it is: the file's own definition wins, even when its layout differs from the remembered one.
 
