@@ -21,9 +21,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     CREATE_THREAD_DEBUG_EVENT, DEBUG_EVENT, EXCEPTION_DEBUG_EVENT, EXIT_PROCESS_DEBUG_EVENT, EXIT_THREAD_DEBUG_EVENT, LOAD_DLL_DEBUG_EVENT,
     OUTPUT_DEBUG_STRING_EVENT, WOW64_CONTEXT, WOW64_CONTEXT_ALL,
 };
-use windows_sys::Win32::System::Threading::{
-    CreateProcessW, TerminateProcess, DEBUG_ONLY_THIS_PROCESS, PROCESS_INFORMATION, STARTUPINFOW,
-};
+use windows_sys::Win32::System::Threading::{CreateProcessW, TerminateProcess, DEBUG_ONLY_THIS_PROCESS, PROCESS_INFORMATION, STARTUPINFOW};
 
 /// A debugged console program gets a window of its own. Under test it gets a console without a window,
 /// so running the tests does not fill the desktop with terminals.
