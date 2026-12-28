@@ -5,6 +5,8 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 ## Unreleased
 
 ### Changed
+- New tests show that instructions hidden in a sample change nothing through the MCP server or the assistant, and
+  that the MCP documentation lists exactly the tools the server offers (it now names all five write tools).
 - Every label on the README is a link to its proof, the README says what Terrako will not do, and a release fails
   when the README or the site still speaks of an older version.
 - The security design lists every cryptographic algorithm Terrako and its releases depend on, and what has to happen

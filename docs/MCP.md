@@ -59,7 +59,7 @@ The model behind the agent is the agent's business: any model your client suppor
 ## Options
 
 - `--root DIR`: a folder files may be opened from. Without it, the current directory.
-- `--allow-writes`: also offer `rename`, `set_comment` and `rename_variable`. Changes are kept in memory for the session; `export_idc` returns them as an IDC script.
+- `--allow-writes`: also offer `rename`, `set_comment`, `rename_variable`, `set_prototype` and `set_var_type`. Changes are kept in memory for the session; `export_idc` returns them as an IDC script.
 - `--redact-strings`: the file's string contents never reach the agent (see below).
 - `--redact-ips`: also replace constants that look like IP addresses with `<ip#N>` (see below).
 - `--ledger FILE`: write every answer to `FILE` before sending it. If that fails, the answer isn't sent.

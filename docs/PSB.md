@@ -89,6 +89,8 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
+| AI is off until set up and changes nothing without a yes (1.2, AI-1) | ✅ | A sample that carries instructions changes nothing: `a_sample_that_tries_to_instruct_changes_nothing` (`crates/paranoia-cli/src/mcp.rs`) and "an instruction hidden in a sample stays data" (`apps/desktop/electron/ai.test.cjs`). The assistant sends nothing until an endpoint is set |
+| The MCP server lists every tool it offers (1.2, AI-2) | ✅ | `scripts/smoke-cli.mjs` compares `tools/list` with the table in [MCP.md](MCP.md) on every push |
 | Threat model | ✅ | [SECURITY-DESIGN.md](SECURITY-DESIGN.md) (not required for class C, provided anyway) |
 | Pinned dependencies | ✅ | `Cargo.lock`, `package-lock.json`; GitHub Actions pinned to commit SHAs |
 | Audit in CI, critical CVEs block release | ✅ | `audit` job: `cargo audit`, and `npm audit` through `scripts/npm-audit-gate.mjs` (any advisory fails; none is accepted today, and an accepted one would carry an expiry date); the publish job depends on it |
