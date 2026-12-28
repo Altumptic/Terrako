@@ -20,8 +20,6 @@ const sandbox = require("./sandbox.cjs");
 const agentTerminal = require("./agentTerminal.cjs");
 const fridaRunner = require("./fridaRunner.cjs");
 const os = require("node:os");
-const fs = require("node:fs");
-const pathMod = require("node:path");
 
 const isDev = !app.isPackaged && process.env.PARANOIA_DEV_URL;
 const ROOT = path.resolve(__dirname, "..");
@@ -755,7 +753,7 @@ handle("agent:stop", () => {
 
 handle("frida:trace", async (_e, filePath, apis) => {
   if (!pathAllowed(filePath)) return { ok: false, error: "Path not allowed." };
-  const tmpScript = pathMod.join(os.tmpdir(), `terrako-frida-${Date.now()}.js`);
+  const tmpScript = path.join(os.tmpdir(), `terrako-frida-${Date.now()}.js`);
   try {
     fs.writeFileSync(tmpScript, fridaRunner.buildFridaTraceScript(Array.isArray(apis) ? apis : undefined), "utf8");
     return await fridaRunner.runFridaTrace(filePath, tmpScript);
