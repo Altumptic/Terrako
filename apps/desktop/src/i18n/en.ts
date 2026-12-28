@@ -779,6 +779,13 @@ export const en: Record<Key, Entry> = {
   "about.topStrings": "Notable strings",
   "about.topStrings.none": "No referenced strings were found.",
   "about.topStrings.refs": { one: "{count} reference", other: "{count} references" },
+  "sig.label": "Embroidered signature of this file, drawn from its SHA-256",
+  "sig.labelNamed": "Embroidered signature of {name}",
+  "sig.note": "This square is drawn from the file's SHA-256. altumptic.com/stitch draws the same one for the same file. It helps the eye tell files apart; the hash is what proves it.",
+  "sig.note.decoded": "This square is drawn from the SHA-256 of the file, not of the decoded image. altumptic.com/stitch draws the same one for the same file. The hash is what proves it.",
+  "sig.save": "Save picture",
+  "sig.copyText": "Copy as text",
+  "sig.saveFail": "Could not save: {message}",
   // @@end overview
 
   // @@dialogs

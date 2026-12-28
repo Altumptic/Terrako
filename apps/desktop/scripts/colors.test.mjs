@@ -16,6 +16,7 @@ const TOKEN_FILE = "src/styles/app.css";
 // Justified exceptions. `snippet` is matched as a substring of the offending line.
 const ALLOW = [
   { file: "src/brand/terrako.ts", snippet: "#", reason: "Generated geometry and fixed colours of the Terrako pixel mark (docs/BRAND.md). Brand constants: they do not follow the theme." },
+  { file: "src/stitch/svg.ts", snippet: "#", reason: "A file's signature saved as a picture: the brand's cloth and threads, which do not follow the theme and are read outside the app." },
 ];
 
 const LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(|\b(?:color|background|border|outline|fill|stroke)(?:-color)?\s*:\s*(?:white|black|red|blue|green|gray|grey|yellow|orange|purple|cyan|magenta)\b/;

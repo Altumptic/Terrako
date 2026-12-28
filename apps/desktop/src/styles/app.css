@@ -886,6 +886,16 @@ textarea {
 .stitch-two {
   stroke: var(--stitch-two);
 }
+/* A file's signature keeps the brand's cloth in every theme, so that it is the same square everywhere (stitch/svg.ts). */
+.stitch-brand {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+  --stitch-cloth: #0d0e0f;
+  --stitch-one: #f4f0ea;
+  --stitch-two: #c81e2b;
+}
+
 /* A square that sews itself from the middle: each ring of stitches appears after the one inside it. html[data-motion]
    (layout.css) and prefers-reduced-motion (below) switch it off. */
 .sewing .sew-ring {

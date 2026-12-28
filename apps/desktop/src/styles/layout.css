@@ -142,8 +142,8 @@
 }
 .recent-item {
   display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas: "name go" "meta go";
+  grid-template-columns: 31px minmax(0, 1fr) auto;
+  grid-template-areas: "sig name go" "sig meta go";
   align-items: center;
   column-gap: 12px;
   flex: 1;
@@ -157,6 +157,12 @@
 }
 .recent-item:hover {
   background: var(--bg-panel);
+}
+.recent-sig {
+  grid-area: sig;
+  display: block;
+  width: 31px;
+  height: 31px;
 }
 .recent-name {
   grid-area: name;
@@ -1271,6 +1277,33 @@
 }
 .insp-more {
   margin: 0 0 8px;
+}
+.sig {
+  margin-top: 16px;
+}
+.sig .stitch-brand {
+  padding: 6px;
+  border-radius: var(--radius-ctl);
+  background: var(--stitch-cloth);
+}
+.sig .print-note {
+  margin: 8px 0;
+}
+.sig-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cmp-sigs {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+}
+.cmp-sig {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 .insp-more > summary {
   cursor: pointer;

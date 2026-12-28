@@ -63,7 +63,7 @@ interface State {
   /** Analysis → Function memory dialog. */
   memoryOpen: boolean;
   /** Analysis → Compare with another file: the second file and the match report. */
-  compare: null | { other: Session; name: string; report: DiffReport };
+  compare: null | { other: Session; name: string; sha256: string; report: DiffReport };
   assistant: null | {
     title: string;
     /** The first question as the model got it (English), for follow-ups. */
@@ -290,6 +290,8 @@ export const useStore = create<State>((set, get) => ({
         name: info.file_name,
         path,
         sha256: info.hashes.sha256,
+        // A HEX, S-record or raw image: the signature is of the file, the entry is keyed by the decoded image.
+        ...(info.source_sha256 && info.source_sha256 !== info.hashes.sha256 ? { fileSha256: info.source_sha256 } : {}),
         format: info.format,
         arch: info.arch,
         size: info.file_size,
@@ -642,7 +644,7 @@ export const useStore = create<State>((set, get) => ({
       set({ loading: { name, phase: t("loading.matching") } });
       const report = await memory.diff(session, other);
       await get().closeCompare();
-      set({ loading: null, compare: { other, name: info.file_name, report } });
+      set({ loading: null, compare: { other, name: info.file_name, sha256: info.source_sha256 ?? info.hashes.sha256, report } });
     } catch (e) {
       set({ loading: null });
       other?.close().catch(() => {});
@@ -1092,7 +1094,7 @@ function download(name: string, blob: Blob) {
 /** A line break, written without an escape sequence. */
 const LF = String.fromCharCode(10);
 
-async function saveText(name: string, text: string, filters: { name: string; extensions: string[] }[]) {
+export async function saveText(name: string, text: string, filters: { name: string; extensions: string[] }[]) {
   const { desktop } = await import("./engine/client");
   if (desktop) {
     const path = await desktop.saveDialog(name, filters);

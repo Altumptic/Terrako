@@ -3,6 +3,8 @@
 // Adapted from the website's tests/unit/stitch.test.mjs. Run: node --test scripts/stitch.test.mjs
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -22,7 +24,7 @@ const bundle = await rolldown({
       resolveId: (id) => (id === "entry" ? "\0entry.tsx" : null),
       load: (id) =>
         id === "\0entry.tsx"
-          ? ["sha256.ts", "weave.ts", "hash.ts", "text.ts", "patterns.ts", "band.ts", "StitchSquare.tsx", "StitchBand.tsx"].map((f) => `export * from ${src(f)};`).join("\n") +
+          ? ["sha256.ts", "weave.ts", "hash.ts", "text.ts", "patterns.ts", "band.ts", "StitchSquare.tsx", "StitchBand.tsx", "svg.ts", "FileSquare.tsx"].map((f) => `export * from ${src(f)};`).join("\n") +
             `\nexport { createElement } from "react";\nexport { renderToStaticMarkup } from "react-dom/server.edge";`
           : null,
     },
@@ -118,4 +120,43 @@ test("a band is still, hidden decoration that takes its colours from the tokens"
   assert.match(two, /width="240" height="92"/); // star: 60 x 23 stitches of 4 px
   assert.match(two, /width="84" height="42"/); // wave: 14 x 7 stitches of 6 px
   assert.doesNotMatch(two, /canvas|style=|#[0-9a-f]{6}/i);
+});
+
+test("a file's saved signature is the square of its bytes' SHA-256, in the three brand colours", () => {
+  // A file holding the eight bytes "Altumptic" hashes to the same square as the word on altumptic.com/stitch.
+  const dir = mkdtempSync(join(tmpdir(), "sig-"));
+  let hash;
+  try {
+    writeFileSync(join(dir, "fixture.bin"), "Altumptic");
+    hash = node(readFileSync(join(dir, "fixture.bin")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(node(S.asText(S.weave(S.fromHex(hash)))), "473b2e428f99995a99c2a94d6788da56d83b125ad0074cb6ef6c9ae22abd8f14");
+  const svg = S.signatureSvg(hash);
+  assert.equal(svg, S.signatureSvg(hash), "the same every time");
+  assert.equal(svg, S.signatureSvg(hash.toUpperCase()));
+  assert.deepEqual([...new Set(svg.match(/#[0-9a-f]{6}/g))].sort(), Object.values(S.BRAND_CLOTH).sort());
+  for (const thread of [1, 2]) assert.ok(svg.includes(`d="${S.crosses(S.weave(S.fromHex(hash)), thread)}"`));
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="-10 -10 330 330"/);
+  assert.doesNotMatch(svg, /script|href|<image|onload/);
+  for (const bad of ["", "abc", "<svg>", "g".repeat(64)]) assert.throws(() => S.signatureSvg(bad), /SHA-256/);
+});
+
+test("a file's square keeps the brand cloth on screen, and a broken stored hash draws nothing", () => {
+  const css = readFileSync(join(root, "src/styles/app.css"), "utf8");
+  const rule = /\.stitch-brand \{[^}]*\}/.exec(css)[0];
+  for (const [name, value] of Object.entries(S.BRAND_CLOTH)) assert.ok(rule.includes(`--stitch-${name}: ${value};`), name);
+  const good = render(S.FileSquare, { sha256: node("x"), size: 31 });
+  assert.match(good, /^<span class="stitch-brand"><svg /);
+  for (const bad of ["", "nonsense", undefined, null, 5]) assert.equal(render(S.FileSquare, { sha256: bad, size: 31 }), "", String(bad));
+});
+
+test("the fingerprint panel, the recent list and the comparison show the square of the file", () => {
+  const use = (p) => readFileSync(join(root, p), "utf8");
+  assert.match(use("src/components/Inspector.tsx"), /<FileSquare sha256=\{signed\}/);
+  assert.match(use("src/components/Inspector.tsx"), /const signed = file\?\.sha256 \?\? info\.hashes\.sha256;/);
+  assert.match(use("src/components/Welcome.tsx"), /<FileSquare sha256=\{r\.fileSha256 \?\? r\.sha256\}/);
+  assert.match(use("src/components/CompareDialog.tsx"), /sha256: info\.source_sha256 \?\? info\.hashes\.sha256/);
+  assert.match(use("src/store.ts"), /fileSha256: info\.source_sha256/);
 });

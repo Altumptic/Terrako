@@ -5,8 +5,13 @@ import { desktop } from "../engine/client";
 import type { Xref } from "../engine/types";
 import { explainFunction, glossOf, isAutoName } from "../explain";
 import { useT, type Key, type TFunction } from "../i18n";
+import { FileSquare } from "../stitch/FileSquare";
+import { fromHex } from "../stitch/hash";
+import { signatureSvg } from "../stitch/svg";
+import { asText } from "../stitch/text";
+import { weave } from "../stitch/weave";
 import { withKeys } from "../shortcuts";
-import { fmtAddr, hex, useStore } from "../store";
+import { fmtAddr, hex, saveText, useStore } from "../store";
 import type { Facts } from "../useFacts";
 import { decodedFrom } from "./overview/logic";
 import { useFormatSize } from "./overview/shared";
@@ -50,8 +55,16 @@ function FileColumn() {
     { label: t(file ? "about.sha256.image" : "about.sha256"), value: info.hashes.sha256 },
     { label: t(file ? "about.md5.image" : "about.md5"), value: info.hashes.md5 },
   ];
-  const copy = async () => {
-    const text = prints.map((p) => `${p.label}: ${p.value}`).join("\n");
+  // The square is of the file as it is on disk, which is what altumptic.com/stitch hashes too.
+  const signed = file?.sha256 ?? info.hashes.sha256;
+  const save = async (name: string, svg: string) => {
+    try {
+      await saveText(name, svg, [{ name: "SVG", extensions: ["svg"] }]);
+    } catch (e) {
+      st().toast(t("sig.saveFail", { message: e instanceof Error ? e.message : String(e) }), "error");
+    }
+  };
+  const copyText = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       st().toast(t("common.copied"), "success");
@@ -59,6 +72,7 @@ function FileColumn() {
       st().toast(t("common.copyFailed"), "error");
     }
   };
+  const copy = () => copyText(prints.map((p) => `${p.label}: ${p.value}`).join("\n"));
 
   return (
     <>
@@ -112,6 +126,18 @@ function FileColumn() {
         <button className="btn sm" onClick={copy}>
           {t("common.copy")}
         </button>
+        <div className="sig">
+          <FileSquare sha256={signed} size={160} label={t("sig.label")} />
+          <p className="print-note">{t(file ? "sig.note.decoded" : "sig.note")}</p>
+          <div className="sig-actions">
+            <button className="btn sm" onClick={() => save(`${info.file_name}.signature.svg`, signatureSvg(signed))}>
+              {t("sig.save")}
+            </button>
+            <button className="btn sm" onClick={() => copyText(asText(weave(fromHex(signed))))}>
+              {t("sig.copyText")}
+            </button>
+          </div>
+        </div>
       </section>
     </>
   );

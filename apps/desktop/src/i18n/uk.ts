@@ -787,6 +787,13 @@ export const uk = {
   "about.topStrings": "Помітні рядки",
   "about.topStrings.none": "Рядків, на які є посилання, не знайдено.",
   "about.topStrings.refs": { one: "{count} посилання", few: "{count} посилання", many: "{count} посилань" },
+  "sig.label": "Вишитий підпис цього файлу, створений з його SHA-256",
+  "sig.labelNamed": "Вишитий підпис файлу {name}",
+  "sig.note": "Цей квадрат вишито з SHA-256 файлу. altumptic.com/stitch вишиває такий самий для того самого файлу. Він допомагає оку розрізняти файли, а доводить це хеш.",
+  "sig.note.decoded": "Цей квадрат вишито з SHA-256 самого файлу, а не декодованого образу. altumptic.com/stitch вишиває такий самий для того самого файлу. Доводить це хеш.",
+  "sig.save": "Зберегти картинку",
+  "sig.copyText": "Копіювати як текст",
+  "sig.saveFail": "Не вдалося зберегти: {message}",
   // @@end overview
 
   // @@dialogs

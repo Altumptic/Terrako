@@ -4,6 +4,7 @@ import { getBackend, isDesktop } from "../engine/client";
 import { pickFile } from "../files";
 import { useT, type TFunction } from "../i18n";
 import { StitchDivider } from "../stitch/Divider";
+import { FileSquare } from "../stitch/FileSquare";
 import { archLabel, formatLabel, useStore } from "../store";
 import { AppIcon } from "./Logo";
 import { SettingsMenu } from "./MenuBar";
@@ -99,6 +100,9 @@ export function Welcome() {
                       }}
                       title={r.path ?? r.sha256}
                     >
+                      <span className="recent-sig">
+                        <FileSquare sha256={r.fileSha256 ?? r.sha256} size={31} />
+                      </span>
                       <span className="recent-name">{r.name}</span>
                       <span className="recent-meta">
                         {formatLabel(r.format)} · {archLabel(r.arch)} · {sizeText(r.size)} · {ago(r.openedAt, t)}
