@@ -132,9 +132,7 @@ fn read_small(path: &Path) -> Result<String> {
         None => return fail(path, "no such file"),
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(MAX_FILE_BYTES as u64 + 1).read_to_end(&mut bytes))
-        .or_else(|e| fail(path, e))?;
+    std::fs::File::open(path).and_then(|f| f.take(MAX_FILE_BYTES as u64 + 1).read_to_end(&mut bytes)).or_else(|e| fail(path, e))?;
     if bytes.len() > MAX_FILE_BYTES {
         return fail(path, "is larger than 1 MiB");
     }
@@ -295,7 +293,10 @@ impl Knowledge {
         for k in &all {
             let text = format!("{}\n", serde_json::to_string_pretty(k)?);
             if text.len() > MAX_FILE_BYTES {
-                return Err(Error::Db(format!("function `{}` is too large to export: import reads files up to 1 MiB", k.name.escape_debug())));
+                return Err(Error::Db(format!(
+                    "function `{}` is too large to export: import reads files up to 1 MiB",
+                    k.name.escape_debug()
+                )));
             }
             functions.insert(format!("{:016x}.json", function_key(k)), text);
         }
@@ -337,7 +338,10 @@ impl Knowledge {
         let manifest_path = dir.join("manifest.json");
         let manifest: SyncManifest = serde_json::from_str(&read_small(&manifest_path)?).or_else(|e| fail(&manifest_path, e))?;
         if manifest.format != GIT_SYNC_FORMAT {
-            return Err(Error::Db(format!("unsupported knowledge base sync format `{}` (expected `{GIT_SYNC_FORMAT}`)", manifest.format.escape_debug())));
+            return Err(Error::Db(format!(
+                "unsupported knowledge base sync format `{}` (expected `{GIT_SYNC_FORMAT}`)",
+                manifest.format.escape_debug()
+            )));
         }
 
         let mut existing: BTreeMap<u64, KnownFunction> = self.all()?.into_iter().map(|k| (function_key(&k), k)).collect();

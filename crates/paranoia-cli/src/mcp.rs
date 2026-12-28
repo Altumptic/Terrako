@@ -144,9 +144,8 @@ impl Server {
         let loaded = &mut self.bins[i];
         if let Some(s) = &store {
             if let Some(saved) = s.annotations(&loaded.sha256)? {
-                let saved = serde_json::from_value(saved).map_err(|e| {
-                    ToolError(format!("the workspace record for this file could not be read ({e}); nothing was changed"))
-                })?;
+                let saved = serde_json::from_value(saved)
+                    .map_err(|e| ToolError(format!("the workspace record for this file could not be read ({e}); nothing was changed")))?;
                 loaded.bin.replace_annotations(saved);
             }
         }
@@ -710,7 +709,8 @@ impl Server {
                     out.push_str(&format!("{:#x}  {} -> {}  ({how}, from {})\n", r.address, r.current, r.known.name, r.known.source));
                 }
                 if apply && !found.is_empty() {
-                    let renamed = self.write(i, |b| Ok(found.iter().filter(|r| b.apply_known(r.address, &r.known, r.exact).renamed).count()))?;
+                    let renamed =
+                        self.write(i, |b| Ok(found.iter().filter(|r| b.apply_known(r.address, &r.known, r.exact).renamed).count()))?;
                     out.push_str(&format!("Applied: {renamed} functions renamed.\n"));
                 }
                 Ok(out)
@@ -718,48 +718,50 @@ impl Server {
             "rename" | "set_comment" | "rename_variable" | "set_prototype" | "set_var_type" => {
                 let i = self.index(a)?;
                 check_write(name, a)?;
-                let done = self.write(i, |b| Ok(match name {
-                    "rename" => {
-                        let va = resolve(b, str_arg(a, "address")?)?;
-                        let n = str_arg(a, "name")?.trim().to_string();
-                        b.rename(va, &n);
-                        if n.is_empty() {
-                            format!("Name at {va:#x} restored.")
-                        } else {
-                            format!("{va:#x} is now {n}.")
+                let done = self.write(i, |b| {
+                    Ok(match name {
+                        "rename" => {
+                            let va = resolve(b, str_arg(a, "address")?)?;
+                            let n = str_arg(a, "name")?.trim().to_string();
+                            b.rename(va, &n);
+                            if n.is_empty() {
+                                format!("Name at {va:#x} restored.")
+                            } else {
+                                format!("{va:#x} is now {n}.")
+                            }
                         }
-                    }
-                    "set_comment" => {
-                        let va = resolve(b, str_arg(a, "address")?)?;
-                        b.set_comment(va, &str_arg(a, "text")?.replace("\r\n", "\n"));
-                        format!("Comment at {va:#x} saved.")
-                    }
-                    "set_prototype" => {
-                        let va = resolve(b, str_arg(a, "address")?)?;
-                        let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
-                        let proto = str_arg(a, "prototype")?;
-                        b.set_prototype(f, proto).map_err(ToolError)?;
-                        if proto.trim().is_empty() {
-                            format!("Prototype at {f:#x} removed.")
-                        } else {
-                            format!("Prototype at {f:#x} set.")
+                        "set_comment" => {
+                            let va = resolve(b, str_arg(a, "address")?)?;
+                            b.set_comment(va, &str_arg(a, "text")?.replace("\r\n", "\n"));
+                            format!("Comment at {va:#x} saved.")
                         }
-                    }
-                    "set_var_type" => {
-                        let va = resolve(b, str_arg(a, "function")?)?;
-                        let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
-                        let (var, ty) = (str_arg(a, "variable")?, str_arg(a, "type")?);
-                        b.set_var_type(f, var, ty);
-                        format!("In {f:#x}, type of {var} updated.")
-                    }
-                    _ => {
-                        let va = resolve(b, str_arg(a, "function")?)?;
-                        let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
-                        let (var, n) = (str_arg(a, "variable")?, str_arg(a, "name")?);
-                        b.set_var_name(f, var, n).map_err(ToolError)?;
-                        format!("In {f:#x}, {var} is now {}.", if n.trim().is_empty() { var } else { n.trim() })
-                    }
-                }))?;
+                        "set_prototype" => {
+                            let va = resolve(b, str_arg(a, "address")?)?;
+                            let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
+                            let proto = str_arg(a, "prototype")?;
+                            b.set_prototype(f, proto).map_err(ToolError)?;
+                            if proto.trim().is_empty() {
+                                format!("Prototype at {f:#x} removed.")
+                            } else {
+                                format!("Prototype at {f:#x} set.")
+                            }
+                        }
+                        "set_var_type" => {
+                            let va = resolve(b, str_arg(a, "function")?)?;
+                            let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
+                            let (var, ty) = (str_arg(a, "variable")?, str_arg(a, "type")?);
+                            b.set_var_type(f, var, ty);
+                            format!("In {f:#x}, type of {var} updated.")
+                        }
+                        _ => {
+                            let va = resolve(b, str_arg(a, "function")?)?;
+                            let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
+                            let (var, n) = (str_arg(a, "variable")?, str_arg(a, "name")?);
+                            b.set_var_name(f, var, n).map_err(ToolError)?;
+                            format!("In {f:#x}, {var} is now {}.", if n.trim().is_empty() { var } else { n.trim() })
+                        }
+                    })
+                })?;
                 Ok(if self.workspace.is_some() {
                     format!("{done} Saved to the workspace; the Terrako app shows it next time it opens the file.")
                 } else {
@@ -1543,7 +1545,11 @@ mod tests {
         }
         assert_eq!(s.bins[0].bin.annotations(), &before);
         // Ordinary text is kept, with Windows line ends in a comment made plain ones.
-        for (tool, a) in [name("std::vector<int, std::allocator<int> >::push_back"), comment("Перший рядок\r\n\tдругий"), var_type("a1", "unsigned char *[4]")] {
+        for (tool, a) in [
+            name("std::vector<int, std::allocator<int> >::push_back"),
+            comment("Перший рядок\r\n\tдругий"),
+            var_type("a1", "unsigned char *[4]"),
+        ] {
             let (err, t) = call(&mut s, tool, a.clone());
             assert!(!err, "{tool} {a}: {t}");
         }
