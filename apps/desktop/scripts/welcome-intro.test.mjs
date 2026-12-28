@@ -83,7 +83,9 @@ test("during the scene only Skip is offered; the finished picture offers languag
 
 test("a click or a key finishes the scene, and a file ends the welcome", () => {
   const intro = read("src/components/WelcomeIntro.tsx");
-  for (const event of ["keydown", "pointerdown"]) assert.match(intro, new RegExp(`addEventListener\\("${event}", finish\\)`));
+  for (const event of ["keydown", "click"]) assert.match(intro, new RegExp(`addEventListener\\("${event}", finish\\)`));
+  // A press that finished the scene moved Skip from under the pointer, so the first click on it did nothing.
+  assert.doesNotMatch(intro, /addEventListener\("(pointerdown|mousedown|touchstart)"/);
   assert.doesNotMatch(intro, /preventDefault|stopPropagation/, "Ctrl+O and the menu still get their keys");
   assert.match(read("src/components/Welcome.tsx"), /if \(loading && !seen\) useIntro\.getState\(\)\.close\(\);/);
   assert.match(read("src/components/MenuBar.tsx"), /t\("m\.welcomeAgain"\)/);

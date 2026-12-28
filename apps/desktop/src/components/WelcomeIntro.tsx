@@ -35,11 +35,12 @@ export function WelcomeIntro({ onOpen }: { onOpen: () => void }) {
     const finish = () => setDone(true);
     const timer = setTimeout(finish, SCENE_MS);
     window.addEventListener("keydown", finish);
-    window.addEventListener("pointerdown", finish);
+    // "click", not "pointerdown": finishing moves Skip down, and a press that moves its target is never a click.
+    window.addEventListener("click", finish);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("keydown", finish);
-      window.removeEventListener("pointerdown", finish);
+      window.removeEventListener("click", finish);
     };
   }, [done]);
 
