@@ -58,6 +58,7 @@ interface State {
   profileOpen: boolean;
   shortcutsOpen: boolean;
   learnOpen: boolean;
+  agentTermOpen: boolean;
   /** Help → Check for updates (desktop app only). */
   updateOpen: boolean;
   aiSettingsOpen: boolean;
@@ -228,6 +229,7 @@ export const useStore = create<State>((set, get) => ({
   profileOpen: false,
   shortcutsOpen: false,
   learnOpen: false,
+  agentTermOpen: false,
   updateOpen: false,
   aiSettingsOpen: false,
   agentConnectOpen: false,

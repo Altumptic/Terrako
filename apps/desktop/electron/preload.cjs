@@ -14,6 +14,22 @@ contextBridge.exposeInMainWorld("paranoia", {
   gitPickStatus: () => ipcRenderer.invoke("git:pickStatus"),
   sandboxRun: (filePath) => ipcRenderer.invoke("sandbox:run", filePath),
   agentAllowed: (cmd) => ipcRenderer.invoke("agent:allowed", cmd),
+  fridaTrace: (filePath, apis) => ipcRenderer.invoke("frida:trace", filePath, apis),
+  agentTerm: {
+    start: (cmd) => ipcRenderer.invoke("agent:start", cmd),
+    write: (text) => ipcRenderer.invoke("agent:write", text),
+    stop: () => ipcRenderer.invoke("agent:stop"),
+    on: (cb) => {
+      const hData = (_e, chunk) => cb("data", chunk);
+      const hExit = (_e, code) => cb("exit", code);
+      ipcRenderer.on("agent:data", hData);
+      ipcRenderer.on("agent:exit", hExit);
+      return () => {
+        ipcRenderer.removeListener("agent:data", hData);
+        ipcRenderer.removeListener("agent:exit", hExit);
+      };
+    },
+  },
   // Known before the first paint, so the title bar can reserve room for the traffic lights.
   platform: process.platform,
   saveDialog: (name, filters) => ipcRenderer.invoke("dialog:save", name, filters),

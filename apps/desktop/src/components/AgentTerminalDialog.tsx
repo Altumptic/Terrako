@@ -1,0 +1,110 @@
+import { useEffect, useRef, useState } from "react";
+
+import { desktop } from "../engine/client";
+import { useT } from "../i18n";
+import { useStore } from "../store";
+import { StitchDivider } from "../stitch/Divider";
+import { useModal } from "./useModal";
+
+const AGENT_CLIS = ["claude", "codex", "opencode", "gemini"] as const;
+
+/** Assistant → Agent terminal: runs an allowlisted agent CLI (`claude`, `codex`, `opencode`, `gemini`) locally. */
+export function AgentTerminalDialog() {
+  const t = useT();
+  const open = useStore((s) => s.agentTermOpen);
+  const [cli, setCli] = useState<(typeof AGENT_CLIS)[number]>("claude");
+  const [running, setRunning] = useState(false);
+  const [input, setInput] = useState("");
+  const [output, setOutput] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+  useModal(ref, open);
+
+  useEffect(() => {
+    if (!open || !desktop) return;
+    const off = desktop.agentTerm.on((ev, payload) => {
+      if (ev === "data") setOutput((prev) => (prev + String(payload)).slice(-16000));
+      if (ev === "exit") {
+        setRunning(false);
+        setOutput((prev) => `${prev}\n[exit ${String(payload)}]\n`);
+      }
+    });
+    const key = (e: KeyboardEvent) => e.key === "Escape" && useStore.getState().set("agentTermOpen", false);
+    window.addEventListener("keydown", key);
+    return () => {
+      off();
+      window.removeEventListener("keydown", key);
+    };
+  }, [open]);
+
+  if (!open || !desktop) return null;
+  const close = () => useStore.getState().set("agentTermOpen", false);
+
+  const start = async () => {
+    setOutput("");
+    const res = await desktop!.agentTerm.start(cli);
+    if (res.ok) setRunning(true);
+    else setOutput(res.error ?? t("dlg.agentTerm.err"));
+  };
+
+  const stop = async () => {
+    await desktop!.agentTerm.stop();
+    setRunning(false);
+  };
+
+  const send = async () => {
+    if (!input.trim() || !running) return;
+    await desktop!.agentTerm.write(`${input}\n`);
+    setOutput((prev) => `${prev}> ${input}\n`);
+    setInput("");
+  };
+
+  return (
+    <div className="modal-veil" onMouseDown={close}>
+      <div ref={ref} className="modal shortcuts-dialog" role="dialog" aria-modal="true" aria-labelledby="agent-term-title" onMouseDown={(e) => e.stopPropagation()}>
+        <h2 className="modal-title" id="agent-term-title">
+          {t("dlg.agentTerm.title")}
+        </h2>
+        <StitchDivider className="dialog-band" />
+        <div className="pref-buttons">
+          <div className="pref-seg" role="radiogroup" aria-label={t("dlg.agentTerm.cli")}>
+            {AGENT_CLIS.map((c) => (
+              <button key={c} role="radio" aria-checked={cli === c} className={`pref-seg-btn${cli === c ? " on" : ""}`} onClick={() => setCli(c)} disabled={running}>
+                {c}
+              </button>
+            ))}
+          </div>
+          {running ? (
+            <button type="button" className="btn sm" onClick={() => void stop()}>
+              {t("dlg.agentTerm.stop")}
+            </button>
+          ) : (
+            <button type="button" className="btn sm primary" onClick={() => void start()}>
+              {t("dlg.agentTerm.start")}
+            </button>
+          )}
+        </div>
+        <pre className="mono small shortcuts-scroll">{output || t("dlg.agentTerm.empty")}</pre>
+        <div className="pref-buttons">
+          <input
+            className="input"
+            aria-label={t("dlg.agentTerm.input")}
+            placeholder={t("dlg.agentTerm.input")}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && void send()}
+            disabled={!running}
+          />
+          <button type="button" className="btn sm" onClick={() => void send()} disabled={!running || !input.trim()}>
+            {t("dlg.agentTerm.send")}
+          </button>
+        </div>
+        <div className="modal-actions">
+          <span className="muted small">{t("dlg.escClose")}</span>
+          <button type="button" className="btn sm" onClick={close}>
+            {t("dlg.done")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

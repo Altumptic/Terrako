@@ -266,6 +266,13 @@ export interface DesktopBridge {
   gitPickStatus(): Promise<{ ok: boolean; available: boolean; changes?: string[]; error?: string } | null>;
   sandboxRun(filePath: string): Promise<{ ok: boolean; refused: boolean; reason?: string; stdout?: string }>;
   agentAllowed(cmd: string): Promise<boolean>;
+  fridaTrace(filePath: string, apis?: string[]): Promise<{ ok: boolean; error?: string; output?: string }>;
+  agentTerm: {
+    start(cmd: string): Promise<{ ok: boolean; error?: string }>;
+    write(text: string): Promise<boolean>;
+    stop(): Promise<boolean>;
+    on(cb: (ev: "data" | "exit", payload: unknown) => void): () => void;
+  };
   /** `process.platform` of the shell, available before the first paint. */
   platform: string;
   saveDialog(defaultName: string, filters: { name: string; extensions: string[] }[]): Promise<string | null>;

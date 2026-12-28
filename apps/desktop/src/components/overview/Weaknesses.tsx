@@ -94,6 +94,12 @@ export function Weaknesses() {
     setToolStatus(res.changes?.length ? res.changes.join(", ") : t("about.weak.gitClean"));
   };
 
+  const runFrida = async () => {
+    if (!desktop) return;
+    const res = await desktop.fridaTrace(info.file_name);
+    setToolStatus(res.ok ? (res.output || t("about.weak.fridaOk")) : (res.error ?? t("about.weak.fridaErr")));
+  };
+
   return (
     <section aria-labelledby="ab-weak-h" className="ab-secs">
       <div className="ab-h-row">
@@ -108,6 +114,9 @@ export function Weaknesses() {
               </button>
               <button type="button" className="btn sm" onClick={() => void checkSandbox()}>
                 {t("about.weak.sandboxBtn")}
+              </button>
+              <button type="button" className="btn sm" onClick={() => void runFrida()}>
+                {t("about.weak.fridaBtn")}
               </button>
               <button type="button" className="btn sm" onClick={() => void checkGit()}>
                 {t("about.weak.gitBtn")}

@@ -18,6 +18,10 @@ const externalTools = require("./externalTools.cjs");
 const gitSync = require("./gitSync.cjs");
 const sandbox = require("./sandbox.cjs");
 const agentTerminal = require("./agentTerminal.cjs");
+const fridaRunner = require("./fridaRunner.cjs");
+const os = require("node:os");
+const fs = require("node:fs");
+const pathMod = require("node:path");
 
 const isDev = !app.isPackaged && process.env.PARANOIA_DEV_URL;
 const ROOT = path.resolve(__dirname, "..");
@@ -717,6 +721,48 @@ handle("sandbox:run", async (_e, filePath) => {
 
 // Allowlisted agent CLI check (claude, codex, opencode, gemini).
 handle("agent:allowed", (_e, cmd) => agentTerminal.isAllowedAgent(cmd));
+
+let activeAgentTerm = null;
+handle("agent:start", (_e, cmd) => {
+  if (!agentTerminal.isAllowedAgent(cmd)) return { ok: false, error: "Unsupported agent CLI." };
+  if (activeAgentTerm) {
+    try { activeAgentTerm.stop(); } catch { /* ignore */ }
+    activeAgentTerm = null;
+  }
+  activeAgentTerm = agentTerminal.startAgentSession(
+    cmd,
+    app.getPath("home"),
+    (chunk) => win?.webContents.send("agent:data", chunk),
+    (code) => {
+      activeAgentTerm = null;
+      win?.webContents.send("agent:exit", code);
+    },
+  );
+  return { ok: true };
+});
+handle("agent:write", (_e, text) => {
+  if (!activeAgentTerm) return false;
+  activeAgentTerm.write(text);
+  return true;
+});
+handle("agent:stop", () => {
+  if (activeAgentTerm) {
+    try { activeAgentTerm.stop(); } catch { /* ignore */ }
+    activeAgentTerm = null;
+  }
+  return true;
+});
+
+handle("frida:trace", async (_e, filePath, apis) => {
+  if (!pathAllowed(filePath)) return { ok: false, error: "Path not allowed." };
+  const tmpScript = pathMod.join(os.tmpdir(), `terrako-frida-${Date.now()}.js`);
+  try {
+    fs.writeFileSync(tmpScript, fridaRunner.buildFridaTraceScript(Array.isArray(apis) ? apis : undefined), "utf8");
+    return await fridaRunner.runFridaTrace(filePath, tmpScript);
+  } finally {
+    try { fs.unlinkSync(tmpScript); } catch { /* ignore */ }
+  }
+});
 
 // Drag & drop: the preload resolves a dropped File to its path (only real files have one).
 ipcMain.on("path:allow", (e, p) => {
