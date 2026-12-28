@@ -19,6 +19,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - Debugger breakpoints no longer corrupt the debugged program: a breakpoint on the entry point, "run to" an address that has a breakpoint (or a second "run to" after stopping on the way), and on Linux a step from a breakpoint set on the current line.
 - Breakpoints set or cleared while the program is running now take effect: on Linux they did not, and on Windows programs loaded at their preferred address they were not planted.
 - On Windows, a program paused with Pause can be continued again; it stayed frozen.
+- Opening a Java `.class` file now says that it is one. It was reported as a broken Mach-O file.
 
 ## 0.12.0 — 2026-12-28
 

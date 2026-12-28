@@ -82,8 +82,15 @@ impl Loaded {
     }
 }
 
+/// A Java class file starts with the same four bytes as a universal Mach-O. Bytes 6 and 7 are the
+/// class file's major version (45 for Java 1.1, and up); in a Mach-O header they end the count of
+/// architectures, which is a handful.
+fn is_java_class(bytes: &[u8]) -> bool {
+    matches!(bytes, [0xca, 0xfe, 0xba, 0xbe, _, _, 0, major, ..] if *major >= 45)
+}
+
 pub fn detect(bytes: &[u8]) -> Option<Format> {
-    if bytes.len() < 4 {
+    if bytes.len() < 4 || is_java_class(bytes) {
         return None;
     }
     match &bytes[..4] {
@@ -97,8 +104,10 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
 }
 
 pub fn load(bytes: &[u8]) -> Result<(Format, Loaded), Error> {
+    if is_java_class(bytes) {
+        return Err(Error::JavaClass);
+    }
     let format = detect(bytes).ok_or(Error::UnknownFormat)?;
-    // Java class files share the 0xCAFEBABE magic with fat Mach-O; goblin rejects them for us.
     let loaded = match format {
         Format::Pe => pe::load(bytes),
         Format::Elf => elf::load(bytes),

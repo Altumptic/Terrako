@@ -101,6 +101,8 @@ use loader::{MapRange, Seed};
 pub enum Error {
     #[error("unrecognized file format (expected PE, ELF or Mach-O; for firmware or a raw image, give its architecture)")]
     UnknownFormat,
+    #[error("this is a Java class file (Java bytecode), not a native program, and Terrako cannot analyze it")]
+    JavaClass,
     #[error("this is an {0} file: it has addresses but not the architecture, so say which CPU it is for")]
     NeedsRawOptions(&'static str),
     #[error("malformed {0} file: {1}")]
