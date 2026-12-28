@@ -4,6 +4,7 @@ import { desktop } from "../../engine/client";
 import type { ExternalFormatHint, HarLink, WeaknessReport } from "../../engine/types";
 import { useT } from "../../i18n";
 import { readPrefs } from "../../prefs";
+import { buildHtmlReport } from "../../reportHtml";
 import { fmtAddr, useStore } from "../../store";
 
 /** Overview section: dangerous code sites, missing protections, on-demand OSV CVE check, external format hints, and bilingual report copy. */
@@ -48,6 +49,31 @@ export function Weaknesses() {
       toast(t("about.weak.copied"));
     } catch {
       /* clipboard unavailable */
+    }
+  };
+
+  const saveHtmlReport = async () => {
+    if (!session) return;
+    try {
+      const lang = readPrefs().lang;
+      const md = await session.report(lang);
+      const html = buildHtmlReport(info.file_name, info.hashes.sha256, md, lang);
+      const base = `${info.file_name.replace(/[^a-zA-Z0-9._-]/g, "_")}-report.html`;
+      if (desktop) {
+        const dest = await desktop.saveDialog(base, [{ name: "HTML", extensions: ["html"] }]);
+        if (!dest) return;
+        await desktop.writeText(dest, html);
+      } else {
+        const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = base;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+      toast(t("about.weak.savedHtml"));
+    } catch {
+      /* save cancelled or failed */
     }
   };
 
@@ -128,6 +154,9 @@ export function Weaknesses() {
           </button>
           <button type="button" className="btn sm" onClick={() => void copyReport()}>
             {t("about.weak.copyReport")}
+          </button>
+          <button type="button" className="btn sm primary" onClick={() => void saveHtmlReport()}>
+            {t("about.weak.saveHtml")}
           </button>
         </div>
       </div>

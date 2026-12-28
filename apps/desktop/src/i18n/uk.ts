@@ -1230,6 +1230,8 @@ export const uk = {
   "about.weak.title": "Вразливості та захисти",
   "about.weak.copyReport": "Скопіювати звіт (Markdown)",
   "about.weak.copied": "Звіт скопійовано в буфер",
+  "about.weak.saveHtml": "Зберегти HTML-звіт (з QR)",
+  "about.weak.savedHtml": "Брендований HTML-звіт збережено",
   "about.weak.none": "Небезпечних викликів або відсутніх захистів не виявлено.",
   "about.weak.colSev": "Рівень",
   "about.weak.colTitle": "Знахідка",

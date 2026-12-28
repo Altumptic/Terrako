@@ -1222,6 +1222,8 @@ export const en: Record<Key, Entry> = {
   "about.weak.title": "Weaknesses and protections",
   "about.weak.copyReport": "Copy report (Markdown)",
   "about.weak.copied": "Report copied to clipboard",
+  "about.weak.saveHtml": "Save HTML report (with QR)",
+  "about.weak.savedHtml": "Branded HTML report saved",
   "about.weak.none": "No dangerous call sites or missing protections found.",
   "about.weak.colSev": "Severity",
   "about.weak.colTitle": "Finding",
