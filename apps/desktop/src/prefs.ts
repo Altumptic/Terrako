@@ -38,6 +38,8 @@ export interface Prefs {
   codeColours: CodeColourPreset;
   /** Show the "Ask AI" button in the right Inspector panel. */
   showInspectorAi: boolean;
+  /** User-customised shortcut overrides (action id -> combo string like "Ctrl+Shift+O"). */
+  keybindings: Record<string, string>;
 }
 
 export const DEFAULTS: Prefs = {
@@ -51,6 +53,7 @@ export const DEFAULTS: Prefs = {
   showBytesDefault: false,
   codeColours: "theme",
   showInspectorAi: true,
+  keybindings: {},
 };
 export const CODE_SIZES = [11, 12, 13, 14, 16, 18, 20] as const;
 export const SCALES = [0.85, 1, 1.15, 1.3, 1.4] as const;
@@ -68,7 +71,15 @@ export function readPrefs(): Prefs {
     const codeColours: CodeColourPreset =
       v.codeColours === "warm" || v.codeColours === "cool" || v.codeColours === "contrast" ? v.codeColours : "theme";
     const showInspectorAi = v.showInspectorAi !== false;
-    return { scale, reduceMotion: v.reduceMotion === true, codeSize, highContrast, lang, defaultTab, defaultPseudoMode, showBytesDefault, codeColours, showInspectorAi };
+    const keybindings: Record<string, string> = {};
+    if (v.keybindings && typeof v.keybindings === "object" && !Array.isArray(v.keybindings)) {
+      for (const [k, val] of Object.entries(v.keybindings)) {
+        if (typeof k === "string" && typeof val === "string" && val.trim().length > 0 && val.length <= 32) {
+          keybindings[k] = val.trim();
+        }
+      }
+    }
+    return { scale, reduceMotion: v.reduceMotion === true, codeSize, highContrast, lang, defaultTab, defaultPseudoMode, showBytesDefault, codeColours, showInspectorAi, keybindings };
   } catch {
     return DEFAULTS;
   }
@@ -83,7 +94,15 @@ export function effectiveHighContrast(p: Prefs): boolean {
 
 export function applyPrefs(p: Prefs) {
   const root = document.documentElement;
-  root.style.setProperty("zoom", String(p.scale));
+  const setZoom = typeof window !== "undefined" ? (window as { paranoia?: { setZoom?: (f: number) => void } }).paranoia?.setZoom : undefined;
+  if (setZoom) {
+    setZoom(p.scale);
+    root.style.setProperty("--ui-scale", "1");
+    root.style.setProperty("zoom", "1");
+  } else {
+    root.style.setProperty("--ui-scale", String(p.scale));
+    root.style.setProperty("zoom", String(p.scale));
+  }
   root.style.setProperty("--pseudo-size", `${p.codeSize}px`);
   if (effectiveHighContrast(p)) root.setAttribute("data-contrast", "high");
   else root.removeAttribute("data-contrast");

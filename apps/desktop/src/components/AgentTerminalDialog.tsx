@@ -21,6 +21,8 @@ export function AgentTerminalDialog() {
   const isShell = (AI_CLIS as readonly string[]).indexOf(cli) === -1;
   const [running, setRunning] = useState(false);
   const [input, setInput] = useState("");
+  const [history, setHistory] = useState<string[]>([]);
+  const [histIdx, setHistIdx] = useState(-1);
   const [output, setOutput] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   useModal(ref, open);
@@ -60,6 +62,8 @@ export function AgentTerminalDialog() {
   const send = async () => {
     const text = input.trim();
     if (!text) return;
+    setHistory((h) => [text, ...h.filter((x) => x !== text)].slice(0, 30));
+    setHistIdx(-1);
     if (isShell) {
       if (!running) return;
       await desktop!.agentTerm.write(`${text}\n`);
@@ -112,7 +116,20 @@ export function AgentTerminalDialog() {
             placeholder={t(isShell ? "dlg.agentTerm.inputShell" : "dlg.agentTerm.inputPrompt")}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && canSend && void send()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && canSend) void send();
+              else if (e.key === "ArrowUp" && history.length > 0) {
+                e.preventDefault();
+                const next = Math.min(history.length - 1, histIdx + 1);
+                setHistIdx(next);
+                setInput(history[next] ?? "");
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                const next = histIdx - 1;
+                setHistIdx(next);
+                setInput(next >= 0 ? (history[next] ?? "") : "");
+              }
+            }}
             disabled={isShell ? !running : running}
           />
           <button type="button" className="btn sm primary" onClick={() => void send()} disabled={!canSend}>

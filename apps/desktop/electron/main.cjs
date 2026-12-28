@@ -2,7 +2,7 @@
 // privileged (files, the native engine) goes through the narrow bridge in
 // preload.cjs.
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, safeStorage, shell, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, safeStorage, screen, shell, session } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 
@@ -19,6 +19,8 @@ const gitSync = require("./gitSync.cjs");
 const sandbox = require("./sandbox.cjs");
 const agentTerminal = require("./agentTerminal.cjs");
 const fridaRunner = require("./fridaRunner.cjs");
+const liveMcp = require("./liveMcp.cjs");
+const trainingSample = require("./trainingSample.cjs");
 const os = require("node:os");
 
 const isDev = !app.isPackaged && process.env.PARANOIA_DEV_URL;
@@ -100,11 +102,12 @@ function saveWindowColors(c) {
 function createWindow() {
   savedColors = loadWindowColors();
   const colors = savedColors ?? policy.WINDOW_COLORS[nativeTheme.shouldUseDarkColors ? "dark" : "light"];
+  const work = screen.getPrimaryDisplay().workAreaSize;
   win = new BrowserWindow({
-    width: 1480,
-    height: 920,
-    minWidth: 1000,
-    minHeight: 640,
+    width: Math.min(1480, work.width),
+    height: Math.min(920, work.height),
+    minWidth: 720,
+    minHeight: 520,
     show: false,
     backgroundColor: colors.color,
     title: "Terrako",
@@ -253,18 +256,18 @@ handle("engine:request", async (_e, req) => {
   }
   // Starting a debuggee executes it: confirmed here, where the page cannot answer for the user.
   // The dialog names the program and the arguments, which come from the page.
-  if (req.op === "debug" && req.method === "start") {
+  if (req.op === "debug" && (req.method === "start" || req.method === "trace")) {
     const r = await dialog.showMessageBox(win, {
       type: "warning",
-      title: "Run and debug",
-      message: "Debugging runs this program on your computer.",
+      title: req.method === "trace" ? "Trace API calls" : "Run and debug",
+      message: req.method === "trace" ? "Tracing runs this program briefly under the debugger on your computer." : "Debugging runs this program on your computer.",
       detail: policy.debugDetail(sessionPaths.get(req.handle), req.args?.cmdline),
-      buttons: ["Cancel", "Run and debug"],
+      buttons: ["Cancel", req.method === "trace" ? "Run and trace" : "Run and debug"],
       defaultId: 0,
       cancelId: 0,
       noLink: true,
     });
-    if (r.response !== 1) throw new Error("Debugging cancelled");
+    if (r.response !== 1) throw new Error(req.method === "trace" ? "Tracing cancelled" : "Debugging cancelled");
   }
   const res = await engine.request(req);
   if (req.op === "open" && Number.isInteger(res)) sessionPaths.set(res, req.path);
@@ -389,7 +392,7 @@ function findOnPath(exeNames) {
   return null;
 }
 
-handle("agent:status", () => {
+function agentCliPath() {
   const isWin = process.platform === "win32";
   const cliName = isWin ? "paranoia.exe" : "paranoia";
   const candidates = [
@@ -398,7 +401,12 @@ handle("agent:status", () => {
     path.join(ROOT, "..", "..", "target", "debug", cliName),
     ...(process.env.CARGO_TARGET_DIR ? [path.join(process.env.CARGO_TARGET_DIR, "release", cliName)] : []),
   ];
-  const paranoiaPath = candidates.find((p) => fs.existsSync(p)) ?? findOnPath(isWin ? ["paranoia.exe", "paranoia.cmd"] : ["paranoia"]);
+  return candidates.find((p) => fs.existsSync(p)) ?? findOnPath(isWin ? ["paranoia.exe", "paranoia.cmd"] : ["paranoia"]);
+}
+
+handle("agent:status", () => {
+  const isWin = process.platform === "win32";
+  const paranoiaPath = agentCliPath();
   const reaPath = findOnPath(isWin ? ["rea.exe", "rea.cmd", "rea.ps1"] : ["rea"]);
   const dataDir = app.getPath("userData");
   return {
@@ -573,19 +581,87 @@ Every request is recorded in the disclosure ledger. You can cancel the batch at 
   const ctl = new AbortController();
   aiCancel = ctl;
   try {
-    const text = await ai.chat({ endpoint: s.endpoint, key: aiKey(s, ep.host), model: s.model, messages, signal: ctl.signal });
+    let text;
+    let toolsUsed = [];
+    if (req.task === "agent") {
+      const currentHandle = [...sessionPaths.keys()].at(-1);
+      const runTool = async (tool, toolArgs) => {
+        if (currentHandle == null) return "No binary is currently open.";
+        switch (tool) {
+          case "triage_summary":
+            return JSON.stringify(await engine.request({ op: "call", handle: currentHandle, method: "triage", args: null })).slice(0, 6000);
+          case "verdict":
+            return JSON.stringify(await engine.request({ op: "call", handle: currentHandle, method: "verdict", args: { lang: req.lang || "en" } }));
+          case "weaknesses":
+            return JSON.stringify(await engine.request({ op: "call", handle: currentHandle, method: "weaknesses", args: null })).slice(0, 6000);
+          case "list_functions": {
+            const list = await engine.request({ op: "call", handle: currentHandle, method: "functions", args: null });
+            const f = String(toolArgs?.filter || "").toLowerCase();
+            return (Array.isArray(list) ? list : [])
+              .filter((x) => !f || String(x.name || "").toLowerCase().includes(f))
+              .slice(0, 40)
+              .map((x) => `0x${Number(x.address).toString(16)} ${x.name} (${x.instructions} insn)`)
+              .join("\n");
+          }
+          case "list_strings": {
+            const list = await engine.request({ op: "call", handle: currentHandle, method: "strings", args: null });
+            const f = String(toolArgs?.filter || "").toLowerCase();
+            return (Array.isArray(list) ? list : [])
+              .filter((x) => !f || String(x.value || "").toLowerCase().includes(f))
+              .slice(0, 40)
+              .map((x) => `0x${Number(x.address ?? x.offset ?? 0).toString(16)} ${JSON.stringify(x.value)}`)
+              .join("\n");
+          }
+          case "decompile": {
+            const va = Number.parseInt(String(toolArgs?.address || "").replace(/^0x/i, ""), 16);
+            if (!Number.isFinite(va)) return "Provide hex address.";
+            const p = await engine.request({ op: "call", handle: currentHandle, method: "pseudocode", args: { va } });
+            if (!p?.lines) return "No pseudocode at that address.";
+            return p.lines.slice(0, 120).map((l) => `${"  ".repeat(l.indent || 0)}${(l.tokens || []).map((t) => t.t).join("")}`).join("\n");
+          }
+          case "disassemble": {
+            const va = Number.parseInt(String(toolArgs?.address || "").replace(/^0x/i, ""), 16);
+            if (!Number.isFinite(va)) return "Provide hex address.";
+            const ins = await engine.request({ op: "call", handle: currentHandle, method: "disassemble", args: { va, count: 40 } });
+            return (Array.isArray(ins) ? ins : []).map((i) => `0x${Number(i.address).toString(16)} ${i.mnemonic} ${(i.operands || []).map((t) => t.t).join("")}`).join("\n");
+          }
+          case "xrefs_to": {
+            const va = Number.parseInt(String(toolArgs?.address || "").replace(/^0x/i, ""), 16);
+            if (!Number.isFinite(va)) return "Provide hex address.";
+            const xr = await engine.request({ op: "call", handle: currentHandle, method: "xrefs", args: { va } });
+            return JSON.stringify(Array.isArray(xr) ? xr.slice(0, 30) : []);
+          }
+          default:
+            return "Unsupported tool.";
+        }
+      };
+      const out = await ai.runToolLoop({
+        endpoint: s.endpoint,
+        key: aiKey(s, ep.host),
+        model: s.model,
+        messages,
+        runTool,
+        redact: (t) => redactor.apply(t).text,
+        signal: ctl.signal,
+      });
+      text = out.text;
+      toolsUsed = out.toolsUsed;
+    } else {
+      text = await ai.chat({ endpoint: s.endpoint, key: aiKey(s, ep.host), model: s.model, messages, signal: ctl.signal });
+    }
     try {
       aiLedgerAppend({
         event: "answer",
         host: ep.host,
         task: req.task,
+        tools_used: toolsUsed,
         response_sha256: ai.sha256Hex(text),
         response_chars: text.length,
       });
     } catch (e) {
       throw new Error(`The answer was withheld: the disclosure ledger ${aiLedgerFile()} could not be written (${e instanceof Error ? e.message : e}).`);
     }
-    return { text, name: req.task === "name" ? ai.parseName(text) : null, host: ep.host, local: ep.local, redactions };
+    return { text, name: req.task === "name" ? ai.parseName(text) : null, host: ep.host, local: ep.local, redactions, toolsUsed };
   } finally {
     if (aiCancel === ctl) aiCancel = null;
   }
@@ -693,6 +769,12 @@ handle("dialog:svd", async () => {
 
 handle("app:info", () => ({ version: app.getVersion(), engine: engineExe(), electron: process.versions.electron, platform: process.platform, arch: process.arch }));
 
+handle("app:training-sample", () => {
+  const dest = trainingSample.writeTrainingSample(app.getPath("userData"));
+  allowPath(dest);
+  return dest;
+});
+
 // The app's only automatic-looking network call is not automatic: it runs when the user presses
 // "Check now" in Help → Check for updates. One GET to the public release list; nothing is sent
 // but the request itself, nothing is downloaded or installed (electron/update.cjs).
@@ -701,26 +783,109 @@ handle("update:check", () => update.check((url, init) => net.fetch(url, init), a
 // On-demand OSV CVE lookup: runs only when the user clicks "Check CVEs", sending only library names/versions.
 handle("osv:check", (_e, libs) => osv.checkCves((url, init) => net.fetch(url, init), libs));
 
-// Read-only probe for optional external tools (git, jadx, ilspycmd, diec, frida, sandbox).
+// Read-only probe and runners for optional external tools (git, jadx, ilspycmd, diec, frida, sandbox).
 handle("tools:external", () => externalTools.detectExternalTools());
+handle("tools:run", async (_e, tool, filePath) => {
+  const target = filePath || [...sessionPaths.values()].at(-1);
+  if (!target || !(await pathAllowed(target))) return { ok: false, error: "File path is not allowed." };
+  return externalTools.runExternalTool(tool, target);
+});
 
-// Optional local Git status on a directory explicitly picked by the user.
+// Optional local Git & Knowledge Base sync on a directory explicitly picked by the user.
 handle("git:pickStatus", async () => {
   const r = await dialog.showOpenDialog(win, { title: "Select Git knowledge-base folder", properties: ["openDirectory"] });
   if (r.canceled || !r.filePaths[0]) return null;
   return gitSync.gitStatus(r.filePaths[0]);
 });
+handle("kb:pickDir", async () => {
+  const r = await dialog.showOpenDialog(win, { title: "Choose knowledge-base folder", properties: ["openDirectory", "createDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return r.filePaths[0];
+});
+handle("kb:export", async (_e, dir, extraFiles) => {
+  if (typeof dir !== "string" || !dir.trim()) return { ok: false, error: "Missing folder." };
+  const mem = await engine.request({ op: "memory", method: "sync_export", args: { dir } });
+  const written = [];
+  if (extraFiles && typeof extraFiles === "object") {
+    for (const [name, content] of Object.entries(extraFiles)) {
+      const safeName = path.basename(String(name)).replace(/[^a-zA-Z0-9._-]/g, "_");
+      if (safeName && typeof content === "string" && content.length <= 8 * 1024 * 1024) {
+        fs.writeFileSync(path.join(dir, safeName), content, "utf8");
+        written.push(safeName);
+      }
+    }
+  }
+  return { ok: true, memory: mem, written };
+});
+handle("kb:import", async (_e, dir, sha256) => {
+  if (typeof dir !== "string" || !dir.trim()) return { ok: false, error: "Missing folder." };
+  const mem = await engine.request({ op: "memory", method: "sync_import", args: { dir } });
+  let annotations = null;
+  if (typeof sha256 === "string" && /^[a-f0-9]{12,64}$/i.test(sha256)) {
+    try {
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith(".annotations.json"));
+      const match = files.find((f) => f.includes(sha256.slice(0, 12).toLowerCase())) || files[0];
+      if (match) annotations = JSON.parse(fs.readFileSync(path.join(dir, match), "utf8"));
+    } catch {
+      /* optional */
+    }
+  }
+  return { ok: true, memory: mem, annotations };
+});
+handle("git:init", (_e, dir) => gitSync.gitInit(dir));
+handle("git:statusDir", (_e, dir) => gitSync.gitStatus(dir));
+handle("git:commit", (_e, dir, message) => gitSync.gitCommit(dir, message));
+
+// Opt-in loopback-only live MCP bridge for external agents working on the open app.
+const liveBridge = liveMcp.createLiveMcpServer({
+  dataDir: app.getPath("userData"),
+  getState: () => {
+    const entry = [...sessionPaths.entries()].at(-1);
+    return entry ? { handle: entry[0], path: entry[1] } : { handle: null, path: null };
+  },
+  applyWrite: async (method, args) => {
+    const handle = [...sessionPaths.keys()].at(-1);
+    if (handle == null) throw new Error("No binary is open in Terrako.");
+    return engine.request({ op: "call", handle, method, args });
+  },
+  onUpdated: (payload) => win?.webContents.send("live:updated", payload),
+});
+handle("liveMcp:status", () => liveBridge.status());
+handle("liveMcp:set", (_e, enabled, allowWrites) => (enabled ? liveBridge.start({ writes: Boolean(allowWrites) }) : liveBridge.stop().then(() => liveBridge.status())));
 
 // Sandbox-guarded sample run: refuses unless an isolated sandbox is present.
 handle("sandbox:run", async (_e, filePath) => {
-  if (!pathAllowed(filePath)) return { ok: false, refused: true, reason: "Path not allowed." };
-  return sandbox.runInSandbox(filePath);
+  const target = filePath || [...sessionPaths.values()].at(-1);
+  if (!target || !(await pathAllowed(target))) return { ok: false, refused: true, reason: "Path not allowed." };
+  return sandbox.runInSandbox(target);
 });
 
 // Allowlisted agent CLI check (claude, codex, opencode, gemini).
 handle("agent:allowed", (_e, cmd) => agentTerminal.isAllowedAgent(cmd));
 
 let activeAgentTerm = null;
+let agentPromptCount = 0;
+function currentSampleDir() {
+  const latest = [...sessionPaths.values()].at(-1);
+  return latest ? path.dirname(latest) : app.getPath("home");
+}
+function liveMcpConfigPath() {
+  const st = liveBridge.status();
+  if (!st.enabled) return null;
+  const p = path.join(app.getPath("userData"), "terrako-mcp-config.json");
+  const cli = agentCliPath();
+  if (!cli) return null;
+  const cfg = {
+    mcpServers: {
+      terrako: {
+        command: cli,
+        args: ["mcp", "--live", "--root", currentSampleDir(), ...(st.allowWrites ? ["--allow-writes"] : [])],
+      },
+    },
+  };
+  fs.writeFileSync(p, JSON.stringify(cfg, null, 2), "utf8");
+  return p;
+}
 handle("agent:start", (_e, cmd) => {
   if (!agentTerminal.isAllowedAgent(cmd)) return { ok: false, error: "Unsupported agent CLI." };
   if (activeAgentTerm) {
@@ -729,12 +894,13 @@ handle("agent:start", (_e, cmd) => {
   }
   activeAgentTerm = agentTerminal.startAgentSession(
     cmd,
-    app.getPath("home"),
+    currentSampleDir(),
     (chunk) => win?.webContents.send("agent:data", chunk),
     (code) => {
       activeAgentTerm = null;
       win?.webContents.send("agent:exit", code);
     },
+    { liveMcp: liveBridge.status().enabled },
   );
   return { ok: true };
 });
@@ -751,15 +917,18 @@ handle("agent:prompt", (_e, cmd, prompt) => {
     try { activeAgentTerm.stop(); } catch { /* ignore */ }
     activeAgentTerm = null;
   }
+  const continueSession = cmd === "claude" && agentPromptCount > 0;
+  agentPromptCount += 1;
   activeAgentTerm = agentTerminal.runAgentPrompt(
     cmd,
     text,
-    app.getPath("home"),
+    currentSampleDir(),
     (chunk) => win?.webContents.send("agent:data", chunk),
     (code) => {
       activeAgentTerm = null;
       win?.webContents.send("agent:exit", code);
     },
+    { liveMcp: liveBridge.status().enabled, continueSession, mcpConfigPath: liveMcpConfigPath() },
   );
   return { ok: true };
 });
@@ -853,6 +1022,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("window-all-closed", () => {
+    void liveBridge.stop();
     python.stop();
     engine.stop();
     app.quit();

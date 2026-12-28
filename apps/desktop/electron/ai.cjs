@@ -61,6 +61,20 @@ const TASKS = {
       "likely purpose/toolchain, packing or entropy risk, notable API capability clusters, and the top 3-5 functions to inspect first. " +
       "Rely strictly on the evidence shown; state uncertainty plainly and do not speculate beyond the report.",
   },
+  weakness: {
+    title: "Triage weakness finding",
+    system:
+      "You are a security reviewer. For the given weakness finding and call-site code, give concise arguments FOR (why it may be exploitable) " +
+      "and AGAINST (why it may be safe or constrained), citing specific addresses, registers, or API calls. Under 220 words.",
+  },
+  agent: {
+    title: "Ask the analyst agent",
+    system:
+      "You are Terrako's local reverse-engineering assistant. Answer questions about the open binary using the available read-only analysis tools " +
+      "(triage_summary, verdict, list_functions, decompile, disassemble, xrefs_to, list_strings, weaknesses). " +
+      "When you need data, reply with ONLY a JSON object {\"tool\": string, \"args\": object}. " +
+      "When you have enough evidence, answer directly in plain language citing addresses.",
+  },
 };
 
 for (const t of Object.values(TASKS)) t.system += UNTRUSTED;
@@ -783,6 +797,61 @@ function publicSettings(s, { session = null } = {}) {
   };
 }
 
+const ALLOWED_AGENT_TOOLS = new Set([
+  "triage_summary",
+  "verdict",
+  "list_functions",
+  "decompile",
+  "disassemble",
+  "xrefs_to",
+  "list_strings",
+  "weaknesses",
+]);
+
+function parseToolCall(text) {
+  const s = String(text || "").trim();
+  const body = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  if (!body.startsWith("{") || !body.endsWith("}")) return null;
+  try {
+    const obj = JSON.parse(body);
+    if (obj && typeof obj.tool === "string" && ALLOWED_AGENT_TOOLS.has(obj.tool)) {
+      return { tool: obj.tool, args: obj.args && typeof obj.args === "object" ? obj.args : {} };
+    }
+  } catch {
+    /* not a tool call */
+  }
+  return null;
+}
+
+/**
+ * Pure bounded tool-calling loop for `task === "agent"` (at most `maxRounds` tool rounds).
+ * Every tool output is passed through `redact` (when provided) before being sent back to the model.
+ */
+async function runToolLoop({ endpoint, key, model, messages, runTool, redact, fetchImpl, signal, maxRounds = 4 }) {
+  const convo = [...messages];
+  const toolsUsed = [];
+  for (let round = 0; round < maxRounds; round += 1) {
+    const reply = await chat({ endpoint, key, model, messages: convo, fetchImpl, signal });
+    const call = parseToolCall(reply);
+    if (!call || typeof runTool !== "function") {
+      return { text: reply, toolsUsed };
+    }
+    toolsUsed.push(call.tool);
+    let raw;
+    try {
+      raw = String(await runTool(call.tool, call.args));
+    } catch (e) {
+      raw = `tool error: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    const clipped = raw.slice(0, 6000);
+    const safe = typeof redact === "function" ? redact(clipped) : clipped;
+    convo.push({ role: "assistant", content: reply });
+    convo.push({ role: "user", content: `Tool result (${call.tool}):\n\`\`\`text\n${safe}\n\`\`\`\nContinue or give the final answer.` });
+  }
+  const finalText = await chat({ endpoint, key, model, messages: convo, fetchImpl, signal });
+  return { text: finalText, toolsUsed };
+}
+
 /** A fixed prompt for "Test": proves the endpoint, key and model work without sending any code. */
 const TEST_MESSAGES = [
   { role: "system", content: "You are a connection test. Answer with one short sentence." },
@@ -801,6 +870,9 @@ module.exports = {
   MAX_HISTORY,
   MAX_TURN_CHARS,
   chat,
+  runToolLoop,
+  parseToolCall,
+  ALLOWED_AGENT_TOOLS,
   listModels,
   parseName,
   createRedactor,

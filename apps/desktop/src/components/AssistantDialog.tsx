@@ -282,6 +282,15 @@ export function AssistantDialog() {
             ) : (
               <div className="ai-answer">{a.text}</div>
             )}
+            {a.toolsUsed && a.toolsUsed.length > 0 && (
+              <div className="tool-chips">
+                {a.toolsUsed.map((name, idx) => (
+                  <span key={`${name}-${idx}`} className="tool-chip">
+                    {name}
+                  </span>
+                ))}
+              </div>
+            )}
             {a.chat && a.chat.length > 2 && (
               <div className="ai-chat">
                 {a.chat.slice(2).map((m, i) => (

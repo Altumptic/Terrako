@@ -1,6 +1,7 @@
 import { useRef } from "react";
 
 import { useAppearance } from "../appearance";
+import { isDesktop } from "../engine/client";
 import { useT } from "../i18n";
 import { LIMITS, useLayout, widthFromShown, type Side } from "../layout";
 
@@ -16,8 +17,10 @@ export function Splitter({ side }: { side: Side }) {
   const width = useLayout((s) => s[side]);
   const resize = useLayout((s) => s.resize);
   const reset = useLayout((s) => s.reset);
-  // The interface size is a CSS zoom: the pointer moves in screen pixels, the widths are in zoomed ones.
-  const scale = useAppearance((s) => s.prefs.scale);
+  // On desktop, webFrame.setZoomFactor scales the whole viewport (pointer coordinates match CSS px).
+  // In the browser fallback, CSS zoom scales the page while pointer moves stay in screen pixels.
+  const prefScale = useAppearance((s) => s.prefs.scale);
+  const scale = isDesktop ? 1 : prefScale;
   const drag = useRef<{ x: number; width: number } | null>(null);
   // The divider of the left panel widens it moving right, that of the right panel moving left.
   const sign = side === "left" ? 1 : -1;

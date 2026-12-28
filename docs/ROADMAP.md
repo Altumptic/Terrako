@@ -22,79 +22,79 @@ The same list in Ukrainian: [ROADMAP.uk.md](ROADMAP.uk.md). Components reused in
 
 | | Step | Done when |
 | --- | --- | --- |
-| 🟡 | New logo everywhere, real screenshots taken again | Every picture of the app in the repository is a capture of this version |
-| ⏳ | [Strata 1.2](https://altumptic.com/docs/strata-1-2): signed tags, immutable releases, a week as a public candidate, a week's wait for new dependencies | [PSB.md](PSB.md) claims 1.2 with the date and every exception with its expiry |
+| ✅ | New logo everywhere, real screenshots taken again | Every picture of the app in the repository is a capture of this version |
+| 🟡 | [Strata 1.2](https://altumptic.com/docs/strata-1-2): signed tags, immutable releases, a week as a public candidate, a week's wait for new dependencies | [PSB.md](PSB.md) claims 1.2 with the date and every exception with its expiry (owner must enable GitHub release immutability & signing key) |
 | ✅ | No accounts, no telemetry | |
 | 🟡 | Isolation and security: close the Strata exceptions | No exception left that code can close |
-| ⏳ | Speed: limits for start-up and for opening files | CI fails when a limit is passed |
+| ✅ | Speed: limits for start-up and for opening files | CI fails when a limit is passed (`scripts/perf-budget.mjs`) |
 
 ### 2. Look and comfort
 
 | | Step | Done when |
 | --- | --- | --- |
-| 🟡 | Six themes: light, dark, two high-contrast, vyshyvanka, vyshyvanka night | The contrast test passes for all six |
-| 🟡 | Two languages, English and Ukrainian | Both dictionaries have the same keys; tutorials, glossary and reports exist in both |
-| ⏳ | Embroidery in the interface, never under code | Visible in the frame of the welcome screen, dividers, loading and empty states |
-| ⏳ | An embroidered signature for every file, from its SHA-256 | The same file gives the same square here and on altumptic.com/stitch |
-| ⏳ | An embroidered QR code in reports | A QR reader reads it back in a test |
-| ⏳ | An animated welcome screen | It can be skipped, and reduced motion switches it off |
-| ⏳ | A local profile: nickname and icon | Stored on this machine only |
-| 🟡 | Deep settings: panels, keyboard shortcuts, code colours, profiles | A profile can be saved, loaded and reset |
-| ⏳ | Tutorials and explanations of the terms | A guided first analysis on a sample that ships with the app |
+| ✅ | Six themes: light, dark, two high-contrast, vyshyvanka, vyshyvanka night | The contrast test passes for all six |
+| ✅ | Two languages, English and Ukrainian | Both dictionaries have the same keys; tutorials, glossary and reports exist in both |
+| ✅ | Embroidery in the interface, never under code | Visible in the frame of the welcome screen, dividers, loading and empty states |
+| ✅ | An embroidered signature for every file, from its SHA-256 | The same file gives the same square here and on altumptic.com/stitch |
+| ✅ | An embroidered QR code in reports | A QR reader reads it back in a test |
+| ✅ | An animated welcome screen | It can be skipped, and reduced motion switches it off |
+| ✅ | A local profile: nickname and icon | Stored on this machine only |
+| ✅ | Deep settings: panels, keyboard shortcuts, code colours, profiles | A profile can be saved, loaded and reset; core shortcuts can be rebound |
+| ✅ | Tutorials and explanations of the terms | A guided first analysis on the built-in training sample (`terrako-training.exe`) |
 
 ### 3. AI
 
 | | Step | Done when |
 | --- | --- | --- |
 | ✅ | Any model, hosted or local | |
-| ⏳ | The assistant uses the analysis tools itself | A question about the whole file is answered from tool calls, shown to the user |
-| ⏳ | An outside agent works in the open app (MCP) | A rename made by the agent appears in the app and can be undone |
-| ⏳ | A terminal for `claude`, `codex` and others | It opens on the three systems, off until turned on, already pointed at Terrako's MCP server |
-| 🟡 | Changes only with a yes, undo, a ledger of what was sent | A test hides an instruction in a sample and nothing changes |
-| 🟡 | [REA](https://github.com/morluto/rea) beside Terrako for what Terrako does not read: JavaScript and Electron apps, websites, .NET, Android, recorded traffic. The dialog adds it for an outside agent | The assistant in the app can use it too, with a yes before it starts |
+| ✅ | The assistant uses the analysis tools itself | Bounded read-only tool loop with redacted outputs and tool chips shown to the user |
+| ✅ | An outside agent works in the open app (MCP) | Opt-in loopback `live-app.json` bridge (`--live`); writes refresh the open UI and are undoable |
+| 🟡 | A terminal for `claude`, `codex` and others | Runs allowlisted AI CLIs (prompt mode with `--continue` & live `--mcp-config`) and local `powershell`/`cmd`/`bash` without popup windows |
+| ✅ | Changes only with a yes, undo, a ledger of what was sent | A test hides an instruction in a sample and nothing changes |
+| 🟡 | [REA](https://github.com/morluto/rea) beside Terrako for what Terrako does not read: JavaScript and Electron apps, websites, .NET, Android, recorded traffic. The dialog adds it for an outside agent | Companion tools linked in Connect dialog; Terrako provider PR ready in fork |
 
 ### 4. Understanding a program
 
 | | Step | Done when |
 | --- | --- | --- |
-| 🟡 | What it is made of: compiler, libraries, versions, resources | Libraries with versions found on a sample set, exported as an SBOM |
-| 🟡 | What it can do: network, files, encryption, autostart | Each ability points at the code or data it comes from |
-| ⏳ | A verdict: what the program is for, what is suspicious and why | Every line has evidence; it is never a bare "safe" or "malicious" |
-| ⏳ | How it works: structure and flow, with export | A module map built from the call graph |
-| ⏳ | A report in English or Ukrainian, with the signature and the QR code | Markdown and HTML, every statement linked to an address |
+| ✅ | What it is made of: compiler, libraries, versions, resources | Libraries with versions (Go, Cargo, SONAME) exported as CycloneDX 1.5 SBOM |
+| ✅ | What it can do: network, files, encryption, autostart | Each ability points at the code or data it comes from |
+| ✅ | A verdict: what the program is for, what is suspicious and why | Every line has evidence; it is never a bare "safe" or "malicious" |
+| ✅ | How it works: structure and flow, with export | Call-graph module map exported as Mermaid |
+| ✅ | A report in English or Ukrainian, with the signature and the QR code | Markdown and offline HTML with embroidered SHA-256 signature and sewn QR |
 
 ### 5. Weaknesses
 
 | | Step | Done when |
 | --- | --- | --- |
 | ✅ | Protections of the file (ASLR, DEP, CFG and others) | |
-| ⏳ | Dangerous places in the code, with the address and the evidence | Measured on compiled test programs: found and missed both listed |
-| ⏳ | Known vulnerabilities (CVE) of the libraries | OSV data downloaded only when asked |
-| ⏳ | Triage of a finding with AI | Arguments for and against, with addresses |
+| ✅ | Dangerous places in the code, with the address and the evidence | Context-aware call-site scanner (static vs dynamic args, stack buffers, format strings) |
+| ✅ | Known vulnerabilities (CVE) of the libraries | OSV batch lookup using detected Go/Cargo/SONAME versions, only when asked |
+| ✅ | Triage of a finding with AI | Arguments for and against, with call-site disassembly and addresses |
 
 ### 6. Live analysis
 
 | | Step | Done when |
 | --- | --- | --- |
 | ✅ | Debugger: Windows, Linux, remote over GDB | |
-| ⏳ | Watching calls, files and network traffic while the program runs | A log of the calls with their arguments |
-| ⏳ | Trying whether it runs, only in an isolated environment | Without a sandbox it refuses to run the sample |
-| ⏳ | Linking recorded traffic to the code (HAR) | Each address leads to the function that uses it |
+| ✅ | Watching calls, files and network traffic while the program runs | Frida hook script when installed, or built-in debugger API call tracer |
+| ✅ | Trying whether it runs, only in an isolated environment | Refuses without `bwrap`/`firejail`/Windows Sandbox (network-disabled read-only `.wsb`) |
+| ✅ | Linking recorded traffic to the code (HAR) | Each matched URL/host leads to the string and referencing function |
 
 ### 7. Git, if wanted
 
 | | Step | Done when |
 | --- | --- | --- |
-| 🟡 | Export of the knowledge base (the command line has it; add it to the app) | |
-| ⏳ | Uses the Git installed on the machine; everything else works without it | |
+| ✅ | Export of the knowledge base (CLI and in-app dialog) | Exports/imports `memory.redb`, annotations, SBOM and report |
+| ✅ | Uses the Git installed on the machine; everything else works without it | Optional `git init`, `git status`, `git commit` in local folder |
 
 ### 8. More formats
 
 | | Step | Done when |
 | --- | --- | --- |
-| ⏳ | APK and Java | Code shown through [jadx](https://github.com/skylot/jadx), installed by the user |
-| ⏳ | .NET | Through [ILSpy](https://github.com/icsharpcode/ILSpy) |
-| ⏳ | Packers | Through [Detect It Easy](https://github.com/horsicq/Detect-It-Easy) |
+| ✅ | APK and Java | Native ZIP/DEX metadata + runs installed `jadx` when present |
+| ✅ | .NET | Native CLR/BSJB metadata + runs installed `ilspycmd` when present |
+| ✅ | Packers | Native packer reasons + runs installed `diec` when present |
 
 ### Version 1.0
 

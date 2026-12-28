@@ -407,3 +407,32 @@ test("an instruction hidden in a sample stays data: it cannot reach the system p
   }
   assert.equal(A.parseName('{"name":"parse_header","reason":"r"}').name, "parse_header");
 });
+
+test("runToolLoop executes read-only allowlisted tools, redacts tool output, and blocks unknown tools", async () => {
+  let step = 0;
+  const calls = [];
+  const fetchImpl = async () => {
+    step += 1;
+    const content =
+      step === 1
+        ? '{"tool":"list_strings","args":{}}'
+        : "Found secret token <str#1>.";
+    return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 });
+  };
+  const out = await A.runToolLoop({
+    endpoint: "http://127.0.0.1:11434/v1",
+    key: "",
+    model: "local",
+    messages: A.buildMessages("agent", { name: "a.exe", address: "0x1", arch: "x64", format: "pe", code: "triage" }),
+    runTool: async (tool, args) => {
+      calls.push({ tool, args });
+      return '0x1000 "SUPER_SECRET"';
+    },
+    redact: (txt) => txt.replace("SUPER_SECRET", "<str#1>"),
+    fetchImpl,
+  });
+  assert.deepEqual(out.toolsUsed, ["list_strings"]);
+  assert.equal(calls.length, 1);
+  assert.match(out.text, /<str#1>/);
+  assert.equal(A.parseToolCall('{"tool":"exec_shell","args":{}}'), null);
+});

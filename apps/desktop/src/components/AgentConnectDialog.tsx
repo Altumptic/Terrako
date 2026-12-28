@@ -47,6 +47,8 @@ export function AgentConnectDialog() {
   const [useMemory, setUseMemory] = useState(true);
   const [useWorkspace, setUseWorkspace] = useState(false);
   const [allowWrites, setAllowWrites] = useState(false);
+  const [liveOn, setLiveOn] = useState(false);
+  const [livePort, setLivePort] = useState(0);
   const [copied, setCopied] = useState<string | null>(null);
 
   const ref = useRef<HTMLDivElement>(null);
@@ -58,6 +60,11 @@ export function AgentConnectDialog() {
       const s = await desktop.agent.status();
       setStatus(s);
       setCliPath((c) => nextCliPath(c, typed.current, s.paranoiaPath));
+      if (desktop.liveMcp) {
+        const ls = await desktop.liveMcp.status();
+        setLiveOn(ls.enabled);
+        setLivePort(ls.port);
+      }
     } catch {
       /* leave manual path */
     }
@@ -89,6 +96,7 @@ export function AgentConnectDialog() {
   if (useMemory) mcpArgs.push("--memory");
   if (useWorkspace) mcpArgs.push("--workspace");
   if (allowWrites) mcpArgs.push("--allow-writes");
+  if (liveOn) mcpArgs.push("--live");
 
   const reaSnippet = reaCommands(shell, cliPath, currentPath ?? `${rootDir}${sep}${isWin ? "sample.exe" : "sample"}`, mcpArgs);
 
@@ -214,6 +222,24 @@ export function AgentConnectDialog() {
             <input type="checkbox" checked={allowWrites} onChange={(e) => setAllowWrites(e.target.checked)} />
             <span>{t("dlg.agent.writes")} (<code>--allow-writes</code>)</span>
           </label>
+          {desktop?.liveMcp && (
+            <label className="ai-check">
+              <input
+                type="checkbox"
+                checked={liveOn}
+                onChange={async (e) => {
+                  const next = e.target.checked;
+                  const ls = await desktop!.liveMcp.setEnabled(next, allowWrites);
+                  setLiveOn(ls.enabled);
+                  setLivePort(ls.port);
+                }}
+              />
+              <span>
+                {t("dlg.agent.liveMcp")}
+                {liveOn && livePort > 0 ? ` (127.0.0.1:${livePort})` : ""}
+              </span>
+            </label>
+          )}
         </div>
 
         {useLedger && <p className="muted small">{t("dlg.agent.ledgerNote", { file: ledgerFile })}</p>}

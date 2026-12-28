@@ -316,12 +316,138 @@ impl Engine {
                 self.debugger = None;
                 Ok(Value::Null)
             }
+            "trace" => self.debug_trace(handle, args),
             cmd => {
                 let d = self.debugger.as_ref().ok_or("no debug session")?;
                 d.command(cmd, va)?;
                 Ok(Value::Null)
             }
         }
+    }
+
+    #[cfg(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+    fn debug_trace(&mut self, handle: Option<u32>, args: Value) -> Result<Value, String> {
+        let h = handle.ok_or("missing handle")?;
+        let s = self.sessions.get(&h).ok_or_else(|| format!("no session {h}"))?;
+        let info = s.binary().info();
+        #[cfg(windows)]
+        if info.format != paranoia_core::Format::Pe || !matches!(info.arch, paranoia_core::Arch::X86_64 | paranoia_core::Arch::X86) {
+            return Err("on Windows the tracer runs 32-bit and 64-bit Windows executables".into());
+        }
+        #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        if info.format != paranoia_core::Format::Elf || info.arch != debugger::HOST_ARCH {
+            return Err(format!("on this Linux machine the tracer runs {} ELF programs", debugger::HOST_NAME));
+        }
+        if !matches!(info.kind.as_str(), "Executable" | "Position-independent executable") {
+            return Err("only executables can be traced (libraries need a host process)".into());
+        }
+        let path = self.paths.get(&h).cloned().filter(|p| !p.is_empty()).ok_or("the file has no path on disk")?;
+        let size = info.sections.iter().map(|x| x.vaddr + x.vsize).max().unwrap_or(0).saturating_sub(info.image_base);
+        let timeout_ms = args.get("timeout_ms").and_then(Value::as_u64).unwrap_or(3000).clamp(500, 8000);
+        let interesting = [
+            "createfile",
+            "writefile",
+            "readfile",
+            "deletefile",
+            "open",
+            "fopen",
+            "connect",
+            "send",
+            "recv",
+            "socket",
+            "internetopen",
+            "winhttp",
+            "regset",
+            "regopen",
+            "createprocess",
+            "shellexecute",
+            "winexec",
+            "loadlibrary",
+            "virtualalloc",
+            "writeprocessmemory",
+            "createremotethread",
+            "outputdebugstring",
+        ];
+        let mut bp_map: HashMap<u64, (String, String)> = HashMap::new();
+        for imp in &info.imports {
+            let low = imp.name.to_ascii_lowercase();
+            if interesting.iter().any(|p| low.contains(p)) {
+                for xr in s.binary().xrefs_to(imp.address).into_iter().take(2) {
+                    if bp_map.len() < 48 {
+                        bp_map.insert(xr.from, (imp.library.clone(), imp.name.clone()));
+                    }
+                }
+            }
+        }
+        let bps: Vec<u64> = bp_map.keys().copied().collect();
+        self.debugger = None;
+        let d = debugger::Debugger::start(debugger::StartArgs {
+            path,
+            cmdline: args.get("cmdline").and_then(Value::as_str).unwrap_or("").to_string(),
+            image_base: info.image_base,
+            entry: info.entry,
+            breakpoints: bps,
+            break_on_entry: false,
+            image_size: size,
+            #[cfg(windows)]
+            wow64: info.arch == paranoia_core::Arch::X86,
+        })?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
+        let mut events: Vec<Value> = Vec::new();
+        while std::time::Instant::now() < deadline && events.len() < 128 {
+            let snap = d.snapshot();
+            if snap.state == "exited" {
+                break;
+            }
+            if snap.state == "paused" {
+                if let Some(pc) = snap.pc {
+                    if let Some((module, api)) = bp_map.get(&pc) {
+                        let reg = |name: &str| snap.regs.iter().find(|(k, _)| k == name).map(|(_, v)| *v).unwrap_or(0);
+                        let a1 = if info.arch == paranoia_core::Arch::X86_64 {
+                            if cfg!(windows) {
+                                reg("rcx")
+                            } else {
+                                reg("rdi")
+                            }
+                        } else {
+                            snap.stack.get(1).map(|(_, v)| *v).unwrap_or(0)
+                        };
+                        let a2 = if info.arch == paranoia_core::Arch::X86_64 {
+                            if cfg!(windows) {
+                                reg("rdx")
+                            } else {
+                                reg("rsi")
+                            }
+                        } else {
+                            snap.stack.get(2).map(|(_, v)| *v).unwrap_or(0)
+                        };
+                        let str_arg = (a1 >= 0x10000)
+                            .then(|| {
+                                d.read(a1, 120).ok().and_then(|bytes| {
+                                    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+                                    let s: String =
+                                        bytes[..end].iter().take_while(|&&b| (0x20..0x7f).contains(&b)).map(|&b| b as char).collect();
+                                    (s.len() >= 2).then_some(s)
+                                })
+                            })
+                            .flatten();
+                        events.push(json!({
+                            "address": pc,
+                            "module": module,
+                            "api": api,
+                            "arg1": a1,
+                            "arg2": a2,
+                            "string_arg": str_arg,
+                        }));
+                    }
+                }
+                let _ = d.command("continue", None);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = d.command("stop", None);
+        drop(d);
+        Ok(json!({ "events": events, "breakpoints": bp_map.len() }))
     }
 
     fn memory_op(&self, handle: Option<u32>, method: &str, args: Value) -> Result<Value, String> {
@@ -349,6 +475,14 @@ impl Engine {
             "forget" => {
                 let sha = args.get("sha256").and_then(Value::as_str).ok_or("missing sha256")?;
                 Ok(json!(kb.forget_source(sha).map_err(e)?))
+            }
+            "sync_export" => {
+                let dir = args.get("dir").and_then(Value::as_str).ok_or("missing dir")?;
+                serde_json::to_value(kb.export_dir(std::path::Path::new(dir)).map_err(e)?).map_err(|e| e.to_string())
+            }
+            "sync_import" => {
+                let dir = args.get("dir").and_then(Value::as_str).ok_or("missing dir")?;
+                serde_json::to_value(kb.import_dir(std::path::Path::new(dir)).map_err(e)?).map_err(|e| e.to_string())
             }
             _ => Err(format!("unknown memory method `{method}`")),
         }

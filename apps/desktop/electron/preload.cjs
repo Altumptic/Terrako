@@ -1,8 +1,32 @@
 // The only surface the renderer gets: a handful of explicit functions.
 
-const { contextBridge, ipcRenderer, webUtils } = require("electron");
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("paranoia", {
+  setZoom: (factor) => {
+    if (typeof factor === "number" && Number.isFinite(factor) && factor >= 0.5 && factor <= 2.5) {
+      webFrame.setZoomFactor(factor);
+    }
+  },
+  onLiveUpdated: (cb) => {
+    const h = (_e, p) => cb(p);
+    ipcRenderer.on("live:updated", h);
+    return () => ipcRenderer.removeListener("live:updated", h);
+  },
+  trainingSamplePath: () => ipcRenderer.invoke("app:training-sample"),
+  runExternalTool: (tool, filePath) => ipcRenderer.invoke("tools:run", tool, filePath),
+  kbSync: {
+    pickDir: () => ipcRenderer.invoke("kb:pickDir"),
+    exportAll: (dir, extraFiles) => ipcRenderer.invoke("kb:export", dir, extraFiles),
+    importAll: (dir, sha256) => ipcRenderer.invoke("kb:import", dir, sha256),
+    gitInit: (dir) => ipcRenderer.invoke("git:init", dir),
+    gitStatus: (dir) => ipcRenderer.invoke("git:statusDir", dir),
+    gitCommit: (dir, message) => ipcRenderer.invoke("git:commit", dir, message),
+  },
+  liveMcp: {
+    status: () => ipcRenderer.invoke("liveMcp:status"),
+    setEnabled: (enabled, allowWrites) => ipcRenderer.invoke("liveMcp:set", enabled, allowWrites),
+  },
   engine: (req) => ipcRenderer.invoke("engine:request", req),
   openDialog: () => ipcRenderer.invoke("dialog:open"),
   pdbDialog: () => ipcRenderer.invoke("dialog:pdb"),

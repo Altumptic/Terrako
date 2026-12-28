@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useAppearance } from "../appearance";
+import { desktop } from "../engine/client";
 import { useT } from "../i18n";
 import { useStore } from "../store";
+import { buildTrainingPeBuffer } from "../trainingSample";
 import { StitchDivider } from "../stitch/Divider";
 import { useModal } from "./useModal";
 
@@ -48,6 +50,15 @@ export function LearnDialog() {
 
   if (!open) return null;
   const close = () => useStore.getState().set("learnOpen", false);
+  const openSample = async () => {
+    close();
+    if (desktop) {
+      const p = await desktop.trainingSamplePath();
+      await useStore.getState().open({ kind: "path", path: p });
+    } else {
+      await useStore.getState().open({ kind: "bytes", name: "terrako-training.exe", bytes: buildTrainingPeBuffer() });
+    }
+  };
 
   return (
     <div className="modal-veil" onMouseDown={close}>
@@ -74,6 +85,11 @@ export function LearnDialog() {
               <li>{t("dlg.learn.step4")}</li>
               <li>{t("dlg.learn.step5")}</li>
             </ol>
+            <div className="pref-buttons">
+              <button type="button" className="btn sm primary" onClick={() => void openSample()}>
+                {t("dlg.learn.openSample")}
+              </button>
+            </div>
           </div>
         ) : (
           <>

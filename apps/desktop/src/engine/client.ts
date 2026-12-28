@@ -4,8 +4,8 @@
 //  * WASM: the same engine compiled to WebAssembly in a Web Worker (browser build).
 
 import { isDefaultAnalysis, readAnalysisOptions, type AnalysisOptions } from "../analysisOptions";
-import type { AddressInfo, AnalysisStats, Annotations, BinaryInfo, CallGraph, Callee, CppClass, Frame, FunctionGraph, FileParts,
-  FunctionSummary, HarLink, Hit, InsnPatch, Instruction, ItemKind, NameEntry, PdbReport, Pseudocode, SearchHit, SearchKind, SigReport, StringEntry, StructDef, StructureMap, Symbol, TriageReport, TypeHit, TypeLibrary, WeaknessReport, Xref, ExternalFormatHint } from "./types";
+import type { AddressInfo, AnalysisStats, Annotations, BinaryInfo, CallGraph, Callee, CppClass, DetectedLibrary, Frame, FunctionGraph, FileParts,
+  FunctionSummary, HarLink, Hit, InsnPatch, Instruction, ItemKind, NameEntry, PdbReport, ProgramVerdict, Pseudocode, SearchHit, SearchKind, SigReport, StringEntry, StructDef, StructureMap, Symbol, TriageReport, TypeHit, TypeLibrary, WeaknessReport, Xref, ExternalFormatHint } from "./types";
 import type { WorkerRequest, WorkerResponse } from "./wasm.worker";
 
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
@@ -174,6 +174,7 @@ export interface AiAnswer {
   local: boolean;
   /** Placeholders actually substituted in the request. */
   redactions: { strings: number; ips: number };
+  toolsUsed?: string[];
 }
 
 export interface PluginInfo {
@@ -253,6 +254,22 @@ export interface AgentStatus {
 }
 
 export interface DesktopBridge {
+  setZoom(factor: number): void;
+  onLiveUpdated(cb: (payload: { method: string; count: number }) => void): () => void;
+  trainingSamplePath(): Promise<string>;
+  runExternalTool(tool: string, filePath?: string | null): Promise<{ ok: boolean; tool?: string; output?: string; error?: string }>;
+  kbSync: {
+    pickDir(): Promise<string | null>;
+    exportAll(dir: string, extraFiles?: Record<string, string>): Promise<{ ok: boolean; error?: string; written?: string[]; memory?: { functions?: number; sources?: number } }>;
+    importAll(dir: string, sha256?: string): Promise<{ ok: boolean; error?: string; memory?: { added?: number; merged?: number; updated?: number }; annotations?: Annotations | null }>;
+    gitInit(dir: string): Promise<{ ok: boolean; output?: string; error?: string }>;
+    gitStatus(dir: string): Promise<{ ok: boolean; available: boolean; changes?: string[]; error?: string }>;
+    gitCommit(dir: string, message: string): Promise<{ ok: boolean; output?: string; error?: string }>;
+  };
+  liveMcp: {
+    status(): Promise<{ enabled: boolean; port: number; allowWrites: boolean; configPath: string }>;
+    setEnabled(enabled: boolean, allowWrites: boolean): Promise<{ enabled: boolean; port: number; allowWrites: boolean; configPath: string }>;
+  };
   engine(req: Record<string, unknown>): Promise<unknown>;
   openDialog(): Promise<string | null>;
   pdbDialog(): Promise<string | null>;
@@ -287,7 +304,7 @@ export interface DesktopBridge {
     /** `key`: undefined keeps the stored key, "" clears it. A remote host asks the user in a native dialog. */
     set(s: { endpoint: string; model: string; key?: string; redactStrings?: boolean; redactIps?: boolean }): Promise<AiSettings>;
     ask(req: {
-      task: "explain" | "name" | "suspicious" | "chat" | "triage" | "triageChat";
+      task: "explain" | "name" | "suspicious" | "chat" | "triage" | "triageChat" | "weakness" | "agent";
       /** Interface language, for the native confirmation dialog. */
       lang?: "uk" | "en";
       /** `chat` and `triageChat` only: the question, and the earlier turns (user, assistant, user, …). */
@@ -426,6 +443,9 @@ export class Session {
   triage = () => this.c<TriageReport>("triage");
   parts = () => this.c<FileParts>("parts");
   weaknesses = () => this.c<WeaknessReport>("weaknesses");
+  verdict = (lang: "en" | "uk") => this.c<ProgramVerdict>("verdict", { lang });
+  detectedLibraries = () => this.c<DetectedLibrary[]>("detectedLibraries");
+  sbom = () => this.c<Record<string, unknown>>("sbom");
   structureMap = () => this.c<StructureMap>("structureMap");
   report = (lang: "en" | "uk") => this.c<string>("report", { lang });
   externalFormats = () => this.c<ExternalFormatHint[]>("externalFormats");

@@ -50,6 +50,7 @@ jobs:
           bin=target/debug/paranoia
           [ "$RUNNER_OS" = "Windows" ] && bin=target/debug/paranoia.exe
           node scripts/smoke-cli.mjs --bin "$bin" --sample "$bin" --version "$version"
+          node scripts/perf-budget.mjs --bin "$bin" --sample "$bin"
 
   # Coverage-guided fuzzing (libFuzzer through cargo-fuzz) of every parser that reads an untrusted
   # file: PE/ELF/Mach-O with analysis and decompilation, firmware images, and the PDB, FLIRT, SVD and
@@ -366,7 +367,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: node --test scripts/release.test.mjs scripts/npm-audit-gate.test.mjs scripts/dependency-age.test.mjs scripts/workflow-policy.test.mjs scripts/verify-tag.test.mjs scripts/security-docs.test.mjs scripts/flatpak-manifest.test.mjs scripts/winget-manifest.test.mjs scripts/homebrew-manifest.test.mjs scripts/aur-pkgbuild.test.mjs
+      - run: node --test scripts/release.test.mjs scripts/npm-audit-gate.test.mjs scripts/dependency-age.test.mjs scripts/workflow-policy.test.mjs scripts/verify-tag.test.mjs scripts/security-docs.test.mjs scripts/perf-budget.test.mjs scripts/flatpak-manifest.test.mjs scripts/winget-manifest.test.mjs scripts/homebrew-manifest.test.mjs scripts/aur-pkgbuild.test.mjs
       - name: Versions agree
         run: node scripts/release.mjs check
       - name: Tag matches the files and the changelog

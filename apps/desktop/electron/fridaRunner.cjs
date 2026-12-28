@@ -1,18 +1,19 @@
 /**
  * Frida call/file/network trace helper (Roadmap 6.2).
- * Generates a minimal Frida hook script and runs `frida -l <script>` with `windowsHide: true`
- * only when Frida is installed and the target path is allowed.
+ * Generates a Frida hook script capturing API name, thread id, and safe string/pointer arguments,
+ * and runs `frida -l <script>` with `windowsHide: true` only when allowed.
  */
 
 const { execFile } = require("node:child_process");
 
-function buildFridaTraceScript(apis = ["CreateFileW", "connect", "send", "recv"]) {
+function buildFridaTraceScript(apis = ["CreateFileW", "CreateFileA", "RegOpenKeyExW", "connect", "send", "recv", "CreateProcessW"]) {
   const safe = apis.filter((a) => /^[A-Za-z0-9_@]+$/.test(a)).slice(0, 32);
   return safe
-    .map(
-      (api) =>
-        `try { var p = Module.findExportByName(null, ${JSON.stringify(api)}); if (p) Interceptor.attach(p, { onEnter: function(args) { send({ api: ${JSON.stringify(api)}, tid: Process.getCurrentThreadId() }); } }); } catch (_) {}`,
-    )
+    .map((api) => {
+      const wide = api.endsWith("W");
+      const readExpr = wide ? "args[0].isNull() ? '' : args[0].readUtf16String(120)" : "args[0].isNull() ? '' : args[0].readCString(120)";
+      return `try { var p = Module.findExportByName(null, ${JSON.stringify(api)}); if (p) Interceptor.attach(p, { onEnter: function(args) { var s = ''; try { s = ${readExpr} || ''; } catch (_) {} console.log(JSON.stringify({ api: ${JSON.stringify(api)}, tid: Process.getCurrentThreadId(), arg0: String(args[0]), text: s })); } }); } catch (_) {}`;
+    })
     .join("\n");
 }
 

@@ -458,6 +458,32 @@ export interface ExternalFormatHint {
   kind: string;
   tool: string;
   reason: string;
+  details?: string[];
+}
+
+export interface DetectedLibrary {
+  name: string;
+  version: string | null;
+  ecosystem: string;
+  purl: string | null;
+  source: string;
+}
+
+export interface ProgramVerdict {
+  role: string;
+  summary: string;
+  evidence: { kind: string; address: number | null; offset: number | null; function: number | null; function_name: string | null; text: string }[];
+  notable: { label: string; severity: string; evidence: { kind: string; address: number | null; offset: number | null; function: number | null; function_name: string | null; text: string }[] }[];
+  caveat: string;
+}
+
+export interface TraceEvent {
+  address: number;
+  module: string;
+  api: string;
+  arg1: number;
+  arg2: number;
+  string_arg: string | null;
 }
 
 export interface HarLink {

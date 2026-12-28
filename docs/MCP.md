@@ -87,16 +87,23 @@ Every tool takes an optional `binary`, the id `open_binary` returned (default: t
 | `list_types` | Struct and enum definitions from Local Types and debug info (DWARF / PDB) |
 | `read_bytes` | Raw bytes at an address as a hex + ASCII dump (up to 4 096 bytes). Refused while `--redact-strings` or `--redact-ips` is on |
 | `decompile` | Pseudocode of the function at an address |
+| `inspect_function` | Token-saving composite: capped pseudocode, callees and cross references in one call |
+| `decompile_batch` | Decompile up to 8 functions in one call |
 | `disassemble` | Instructions from an address |
 | `function_graph` | Basic blocks and edges |
 | `xrefs_to` | References to an address |
 | `callees` | What a function calls |
+| `weaknesses` | Context-aware dangerous API call sites and missing protections, with addresses and evidence |
+| `structure_map` | Call-graph structure map (user functions and import edges) as a Mermaid flowchart |
+| `report` | Evidence-backed Markdown report (`en` or `uk`) combining verdict, libraries, capabilities, weaknesses and structure map |
+| `verdict` | Evidence-backed summary of the program's likely role and notable indicators (`en` or `uk`) |
+| `sbom` | CycloneDX 1.5 JSON SBOM of detected Go, Cargo and native library modules |
 | `list_strings`, `list_imports`, `list_exports` | Lists, with `filter`, `offset` and `limit` |
 | `search` | Functions, names and strings matching a query |
 | `compare_binaries` | Matches the functions of two open binaries: shared code, changed functions (least similar first), functions in only one of them |
 | `recognize_functions` | Only with `--memory`: functions the knowledge base knows from other files, with the remembered name, the local type declarations their typed variables need, and how similar the code is |
 | `export_idc` | The session's names and comments as an IDC script |
-| `rename`, `set_comment`, `rename_variable`, `set_prototype`, `set_var_type` | Only with `--allow-writes`. Names are at most 512 characters, comments 4096, types and prototypes 1024 (prototypes 512); control characters (line breaks are allowed in comments only), direction overrides and invisible characters are refused |
+| `rename`, `set_comment`, `rename_variable`, `set_prototype`, `set_var_type`, `annotate_batch` | Only with `--allow-writes`. Names are at most 512 characters, comments 4096, types and prototypes 1024 (prototypes 512); control characters (line breaks are allowed in comments only), direction overrides and invisible characters are refused |
 
 Results are plain text and capped at 60 000 characters. Long lists say how many items there are and which `offset` to use for the next page.
 

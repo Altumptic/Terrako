@@ -59,7 +59,7 @@ export function PreferencesDialog() {
     saveAnalysisOptions(o);
   };
   /** Closes this dialog first: only one dialog is open at a time. */
-  const openInstead = (dialog: "aiSettingsOpen" | "agentConnectOpen" | "ledgerOpen") => {
+  const openInstead = (dialog: "aiSettingsOpen" | "agentConnectOpen" | "ledgerOpen" | "shortcutsOpen" | "gitSyncOpen") => {
     close();
     useStore.getState().set(dialog, true);
   };
@@ -255,6 +255,12 @@ export function PreferencesDialog() {
                 </button>
                 <button type="button" className="btn sm" onClick={() => openInstead("ledgerOpen")}>
                   {t("m.aiLedger")}
+                </button>
+                <button type="button" className="btn sm" onClick={() => openInstead("gitSyncOpen")}>
+                  {t("dlg.git.title")}
+                </button>
+                <button type="button" className="btn sm" onClick={() => openInstead("shortcutsOpen")}>
+                  {t("dlg.shortcuts.title")}
                 </button>
               </div>
             )}

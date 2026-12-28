@@ -49,6 +49,57 @@ pub struct Config {
     pub workspace: Option<PathBuf>,
     /// The function knowledge base (`paranoia memory`), for `recognize_functions`.
     pub memory: Option<PathBuf>,
+    /// Connect to the open Terrako desktop app's loopback live-MCP bridge (`live-app.json`).
+    pub live: bool,
+}
+
+#[derive(Clone)]
+struct LiveBridge {
+    port: u16,
+    token: String,
+}
+
+impl LiveBridge {
+    fn from_disk() -> Option<Self> {
+        let dir = std::env::var_os("PARANOIA_DATA_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| default_workspace().and_then(|p| p.parent().map(Path::to_path_buf)))?;
+        let text = std::fs::read_to_string(dir.join("live-app.json")).ok()?;
+        let v: Value = serde_json::from_str(&text).ok()?;
+        let port = u16::try_from(v.get("port")?.as_u64()?).ok().filter(|&p| p > 0)?;
+        let token = v.get("token")?.as_str()?.trim().to_string();
+        if token.len() < 16 {
+            return None;
+        }
+        Some(LiveBridge { port, token })
+    }
+
+    fn call(&self, op: &str, args: Value) -> Result<Value, ToolError> {
+        use std::io::Read;
+        let body = serde_json::to_vec(&json!({ "op": op, "args": args }))?;
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], self.port));
+        let mut stream = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(2))
+            .map_err(|e| ToolError(format!("cannot reach live Terrako app on 127.0.0.1:{}: {e}", self.port)))?;
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+        let req = format!(
+            "POST /mcp-bridge HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            self.port,
+            self.token,
+            body.len()
+        );
+        stream.write_all(req.as_bytes())?;
+        stream.write_all(&body)?;
+        let mut resp = Vec::new();
+        stream.read_to_end(&mut resp)?;
+        let text = String::from_utf8_lossy(&resp);
+        let (_, json_body) = text.split_once("\r\n\r\n").ok_or_else(|| ToolError("invalid HTTP response from live app".into()))?;
+        let v: Value = serde_json::from_str(json_body).map_err(|e| ToolError(format!("invalid JSON from live app: {e}")))?;
+        if v.get("ok").and_then(Value::as_bool) != Some(true) {
+            return Err(ToolError(v.get("error").and_then(Value::as_str).unwrap_or("live bridge request failed").to_string()));
+        }
+        Ok(v.get("value").cloned().unwrap_or(Value::Null))
+    }
 }
 
 /// Where the desktop app keeps its workspace (Electron's `appData` + `Paranoia`, a folder name that is kept from before the rename).
@@ -82,6 +133,7 @@ pub struct Server {
     ledger: Option<Ledger>,
     workspace: Option<PathBuf>,
     memory: Option<PathBuf>,
+    live: Option<LiveBridge>,
     bins: Vec<Loaded>,
     current: Option<usize>,
 }
@@ -112,7 +164,8 @@ impl Server {
                 "redact_ips": cfg.redact_ips,
             }))?;
         }
-        Ok(Server {
+        let live = if cfg.live { LiveBridge::from_disk() } else { None };
+        let mut srv = Server {
             roots,
             allow_writes: cfg.allow_writes,
             redact: cfg.redact_strings,
@@ -121,9 +174,26 @@ impl Server {
             ledger,
             workspace: cfg.workspace,
             memory: cfg.memory,
+            live,
             bins: Vec::new(),
             current: None,
-        })
+        };
+        if let Some(bridge) = srv.live.clone() {
+            if let Ok(info) = bridge.call("current", json!({})) {
+                if let Some(path) = info.get("path").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    let p = PathBuf::from(path);
+                    if let Ok(canon) = p.canonicalize() {
+                        if !srv.roots.iter().any(|r| canon.starts_with(r)) {
+                            if let Some(parent) = canon.parent() {
+                                srv.roots.push(parent.to_path_buf());
+                            }
+                        }
+                        let _ = srv.open(&canon.to_string_lossy(), &json!({}));
+                    }
+                }
+            }
+        }
+        Ok(srv)
     }
 
     /// Opens the workspace store for one operation. The desktop app holds the store's lock
@@ -417,8 +487,24 @@ impl Server {
             tool(
                 "report",
                 "Report",
-                "Evidence-backed Markdown report (en or uk) combining identity, capabilities, weaknesses and structure map.",
+                "Evidence-backed Markdown report (en or uk) combining identity, verdict, libraries, capabilities, weaknesses and structure map.",
                 json!({ "binary": bin, "lang": { "type": "string", "enum": ["en", "uk"] } }),
+                &[],
+                &read,
+            ),
+            tool(
+                "verdict",
+                "Verdict",
+                "Evidence-backed summary of the program's likely role and notable indicators (en or uk), with a manual-review caveat.",
+                json!({ "binary": bin, "lang": { "type": "string", "enum": ["en", "uk"] } }),
+                &[],
+                &read,
+            ),
+            tool(
+                "sbom",
+                "SBOM (CycloneDX 1.5)",
+                "CycloneDX 1.5 JSON bill of materials listing detected Go, Cargo and native library modules.",
+                json!({ "binary": bin }),
                 &[],
                 &read,
             ),
@@ -756,6 +842,12 @@ impl Server {
                 let lang = a.get("lang").and_then(Value::as_str).unwrap_or("en");
                 Ok(self.pick(a)?.bin.report(lang))
             }
+            "verdict" => {
+                let lang = a.get("lang").and_then(Value::as_str).unwrap_or("en");
+                let v = self.pick(a)?.bin.verdict(lang);
+                Ok(serde_json::to_string_pretty(&v).unwrap_or_default())
+            }
+            "sbom" => Ok(serde_json::to_string_pretty(&self.pick(a)?.bin.sbom()).unwrap_or_default()),
             "list_types" => {
                 let b = &self.pick(a)?.bin;
                 let q = a.get("filter").and_then(Value::as_str).unwrap_or("");
@@ -831,20 +923,27 @@ impl Server {
                     return Err(ToolError("`items` must contain 1 to 32 items".into()));
                 }
                 let i = self.index(a)?;
+                let live = self.live.clone();
                 let count = self.write(i, |b| {
                     b.checkpoint();
                     let mut count = 0usize;
+                    let mut ops = Vec::new();
                     for item in items {
                         let addr_s = item.get("address").and_then(Value::as_str).ok_or_else(|| ToolError("missing `address`".into()))?;
                         let va = resolve(b, addr_s)?;
                         if let Some(n) = item.get("name").and_then(Value::as_str) {
                             b.rename(va, n.trim());
+                            ops.push(json!({ "method": "rename", "args": { "va": va, "text": n.trim() } }));
                             count += 1;
                         }
                         if let Some(c) = item.get("comment").and_then(Value::as_str) {
                             b.set_comment(va, c);
+                            ops.push(json!({ "method": "setComment", "args": { "va": va, "text": c } }));
                             count += 1;
                         }
+                    }
+                    if let Some(bridge) = &live {
+                        let _ = bridge.call("batch", json!({ "ops": ops }));
                     }
                     Ok(count)
                 })?;
@@ -852,6 +951,7 @@ impl Server {
             }
             "rename" | "set_comment" | "rename_variable" | "set_prototype" | "set_var_type" => {
                 let i = self.index(a)?;
+                let live = self.live.clone();
                 check_write(name, a)?;
                 let done = self.write(i, |b| {
                     Ok(match name {
@@ -859,6 +959,9 @@ impl Server {
                             let va = resolve(b, str_arg(a, "address")?)?;
                             let n = str_arg(a, "name")?.trim().to_string();
                             b.rename(va, &n);
+                            if let Some(bridge) = &live {
+                                let _ = bridge.call("write", json!({ "method": "rename", "args": { "va": va, "text": n } }));
+                            }
                             if n.is_empty() {
                                 format!("Name at {va:#x} restored.")
                             } else {
@@ -867,7 +970,11 @@ impl Server {
                         }
                         "set_comment" => {
                             let va = resolve(b, str_arg(a, "address")?)?;
-                            b.set_comment(va, &str_arg(a, "text")?.replace("\r\n", "\n"));
+                            let text = str_arg(a, "text")?.replace("\r\n", "\n");
+                            b.set_comment(va, &text);
+                            if let Some(bridge) = &live {
+                                let _ = bridge.call("write", json!({ "method": "setComment", "args": { "va": va, "text": text } }));
+                            }
                             format!("Comment at {va:#x} saved.")
                         }
                         "set_prototype" => {
@@ -875,6 +982,9 @@ impl Server {
                             let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
                             let proto = str_arg(a, "prototype")?;
                             b.set_prototype(f, proto).map_err(ToolError)?;
+                            if let Some(bridge) = &live {
+                                let _ = bridge.call("write", json!({ "method": "setPrototype", "args": { "va": f, "text": proto } }));
+                            }
                             if proto.trim().is_empty() {
                                 format!("Prototype at {f:#x} removed.")
                             } else {
@@ -886,6 +996,9 @@ impl Server {
                             let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
                             let (var, ty) = (str_arg(a, "variable")?, str_arg(a, "type")?);
                             b.set_var_type(f, var, ty);
+                            if let Some(bridge) = &live {
+                                let _ = bridge.call("write", json!({ "method": "setVarType", "args": { "va": f, "var": var, "ty": ty } }));
+                            }
                             format!("In {f:#x}, type of {var} updated.")
                         }
                         _ => {
@@ -893,6 +1006,9 @@ impl Server {
                             let f = b.function_at(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?.address;
                             let (var, n) = (str_arg(a, "variable")?, str_arg(a, "name")?);
                             b.set_var_name(f, var, n).map_err(ToolError)?;
+                            if let Some(bridge) = &live {
+                                let _ = bridge.call("write", json!({ "method": "setVarName", "args": { "va": f, "var": var, "ty": n } }));
+                            }
                             format!("In {f:#x}, {var} is now {}.", if n.trim().is_empty() { var } else { n.trim() })
                         }
                     })

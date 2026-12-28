@@ -1,11 +1,32 @@
 /**
  * Sandbox guard for live sample execution (Roadmap 6.3).
- * Refuses to execute an analysed sample unless an isolated sandbox (`bwrap` or `firejail`,
- * or an explicit `PARANOIA_SANDBOX_CMD`) is available.
+ * Refuses to execute an analysed sample unless an isolated sandbox (`bwrap`, `firejail`,
+ * Windows Sandbox, or an explicit `PARANOIA_SANDBOX_CMD`) is available.
  */
 
 const { execFile } = require("node:child_process");
-const { detectExternalTools } = require("./externalTools.cjs");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { detectExternalTools, WIN_SANDBOX_EXE } = require("./externalTools.cjs");
+
+function buildWsbConfig(samplePath) {
+  const folder = path.dirname(path.resolve(samplePath));
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return [
+    "<Configuration>",
+    "  <Networking>Disable</Networking>",
+    "  <VGpu>Disable</VGpu>",
+    "  <MappedFolders>",
+    "    <MappedFolder>",
+    `      <HostFolder>${esc(folder)}</HostFolder>`,
+    "      <SandboxFolder>C:\\Users\\WDAGUtilityAccount\\Desktop\\sample</SandboxFolder>",
+    "      <ReadOnly>true</ReadOnly>",
+    "    </MappedFolder>",
+    "  </MappedFolders>",
+    "</Configuration>",
+  ].join("\n");
+}
 
 async function runInSandbox(samplePath, probeFn = detectExternalTools) {
   if (typeof samplePath !== "string" || !samplePath.trim()) {
@@ -17,8 +38,21 @@ async function runInSandbox(samplePath, probeFn = detectExternalTools) {
     return {
       ok: false,
       refused: true,
-      reason: "No isolated sandbox (bwrap / firejail) detected; refusing to run the sample.",
+      reason: "No isolated sandbox (bwrap / firejail / Windows Sandbox) detected; refusing to run the sample.",
     };
+  }
+  if (!custom && tools.winSandbox) {
+    const wsbPath = path.join(os.tmpdir(), `terrako-${Date.now()}.wsb`);
+    fs.writeFileSync(wsbPath, buildWsbConfig(samplePath), "utf8");
+    return new Promise((resolve) => {
+      execFile(WIN_SANDBOX_EXE, [wsbPath], { timeout: 10000, windowsHide: true }, (err) => {
+        if (err) {
+          resolve({ ok: false, refused: false, reason: String(err.message || "Windows Sandbox failed to launch") });
+        } else {
+          resolve({ ok: true, refused: false, stdout: `Launched Windows Sandbox (network disabled, read-only) with ${wsbPath}` });
+        }
+      });
+    });
   }
   const runner = custom || "bwrap";
   return new Promise((resolve) => {
@@ -32,4 +66,4 @@ async function runInSandbox(samplePath, probeFn = detectExternalTools) {
   });
 }
 
-module.exports = { runInSandbox };
+module.exports = { runInSandbox, buildWsbConfig };

@@ -59,6 +59,7 @@ interface State {
   shortcutsOpen: boolean;
   learnOpen: boolean;
   agentTermOpen: boolean;
+  gitSyncOpen: boolean;
   tourOpen: boolean;
   /** Help → Check for updates (desktop app only). */
   updateOpen: boolean;
@@ -88,6 +89,8 @@ interface State {
     asking?: boolean;
     /** File triage only: the report that was sent, for follow-up questions. */
     report?: string;
+    /** Tool names invoked by the assistant in agent mode. */
+    toolsUsed?: string[];
   };
   /** Assistant → Name many functions…: suggestions for functions that still have automatic names. */
   batchName: null | BatchName;
@@ -148,7 +151,11 @@ interface State {
   /** Refreshes derived state after an engine-side edit. */
   afterEdit(reanalyzed: boolean): Promise<void>;
   setNoreturn(va: number, noreturn: boolean): Promise<void>;
-  askAssistant(task: "explain" | "name" | "suspicious" | "triage"): Promise<void>;
+  askAssistant(task: "explain" | "name" | "suspicious" | "triage" | "agent"): Promise<void>;
+  /** Ask the assistant to weigh arguments for and against a weakness finding. */
+  askWeakness(title: string, reason: string, address: number | null): Promise<void>;
+  /** Reload annotations/functions after a live external MCP write. */
+  refreshLive(): Promise<void>;
   /** Saves a concise summary from the assistant as a comment on the function. */
   applyAssistantComment(va: number, text: string): Promise<void>;
   /** A follow-up question about the function in the assistant dialog. */
@@ -231,6 +238,7 @@ export const useStore = create<State>((set, get) => ({
   shortcutsOpen: false,
   learnOpen: false,
   agentTermOpen: false,
+  gitSyncOpen: false,
   tourOpen: false,
   updateOpen: false,
   aiSettingsOpen: false,
@@ -683,9 +691,99 @@ export const useStore = create<State>((set, get) => ({
     await c.other.close().catch(() => {});
   },
 
+  async refreshLive() {
+    const { session } = get();
+    if (!session) return;
+    const [annotations, functions] = await Promise.all([session.annotations(), session.functions()]);
+    set((s) => ({ annotations, functions, revision: s.revision + 1 }));
+  },
+
+  async askWeakness(wTitle, wReason, va) {
+    const { session, info } = get();
+    if (!desktop || !session) return;
+    const title = t("dlg.ai.weaknessTitle");
+    const asked = `Review weakness: ${wTitle}`;
+    try {
+      const s = await desktop.ai.get();
+      if (!s.endpoint) {
+        get().toast(t("toast.aiOff"), "info");
+        set({ aiSettingsOpen: true });
+        return;
+      }
+      const fnLabel = va != null ? `0x${va.toString(16)}` : info?.file_name ?? "binary";
+      set({ assistant: { title, asked, fn: fnLabel, va, state: "busy", text: "", name: null, host: s.host, local: s.local } });
+      let code = `Finding: ${wTitle}\nReason: ${wReason}\n`;
+      if (va != null) {
+        const ins = await session.disassemble(Math.max(0, va - 16), 20).catch(() => []);
+        if (ins.length > 0) {
+          code += "\nCall-site disassembly:\n" + ins.map((i) => `0x${i.address.toString(16)} ${i.mnemonic} ${i.operands.map((x) => x.t).join("")}`).join("\n");
+        }
+        const f = await session.functionAt(va).catch(() => null);
+        if (f) {
+          const pc = await session.pseudocode(f.address).catch(() => null);
+          if (pc?.lines?.length) {
+            code += "\n\nFunction pseudocode:\n" + pc.lines.slice(0, 80).map((l) => "  ".repeat(l.indent) + l.tokens.map((x) => x.t).join("")).join("\n");
+          }
+        }
+      }
+      const strings = s.redactStrings || s.redactIps ? (await session.strings()).map((x) => x.value) : undefined;
+      const r = await desktop.ai.ask({
+        task: "weakness",
+        lang: getLang(),
+        name: fnLabel,
+        address: fnLabel,
+        arch: info?.arch ?? "unknown",
+        format: info?.format ?? "unknown",
+        code,
+        ...(strings ? { strings } : {}),
+        redactStrings: s.redactStrings,
+        redactIps: s.redactIps,
+      });
+      set({ assistant: { title, asked, fn: fnLabel, va, state: "done", text: r.text, name: null, host: r.host, local: r.local } });
+    } catch (e) {
+      const msg = (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+      if (/^Cancelled$/i.test(msg)) return set({ assistant: null });
+      set({ assistant: { title, asked, fn: "", va: null, state: "error", text: msg, name: null, host: "", local: true } });
+    }
+  },
+
   async askAssistant(task) {
     const { session, cursor, info, triage } = get();
     if (!desktop || !session) return;
+    if (task === "agent") {
+      const title = t("dlg.ai.agentTitle");
+      const asked = "Analyse this binary using tools";
+      try {
+        const s = await desktop.ai.get();
+        if (!s.endpoint) {
+          get().toast(t("toast.aiOff"), "info");
+          set({ aiSettingsOpen: true });
+          return;
+        }
+        set({ assistant: { title, asked, fn: info?.file_name ?? "binary", va: null, state: "busy", text: "", name: null, host: s.host, local: s.local } });
+        const rep = triage ?? (await session.triage());
+        const report = triageText({ name: info?.file_name ?? "?", format: info?.format ?? "?", arch: info?.arch ?? "?", bits: info?.bits ?? 0 }, rep);
+        const strings = s.redactStrings || s.redactIps ? (await session.strings()).map((x) => x.value) : undefined;
+        const r = await desktop.ai.ask({
+          task: "agent",
+          name: info?.file_name ?? "binary",
+          address: info?.entry ? `0x${info.entry.toString(16)}` : "0x0",
+          arch: info?.arch ?? "unknown",
+          format: info?.format ?? "unknown",
+          code: report,
+          lang: getLang(),
+          ...(strings ? { strings } : {}),
+          redactStrings: s.redactStrings,
+          redactIps: s.redactIps,
+        });
+        set({ assistant: { title, asked, fn: info?.file_name ?? "binary", va: null, state: "done", text: r.text, name: null, host: r.host, local: r.local, report, toolsUsed: r.toolsUsed } });
+      } catch (e) {
+        const msg = (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+        if (/^Cancelled$/i.test(msg)) return set({ assistant: null });
+        set({ assistant: { title, asked, fn: "", va: null, state: "error", text: msg, name: null, host: "", local: true } });
+      }
+      return;
+    }
     const asked = { explain: "Explain function", name: "Suggest a name", suspicious: "Flag suspicious behaviour", triage: "Triage binary" }[task];
     const title = t(({ explain: "m.aiExplain", name: "m.aiName", suspicious: "m.aiSuspicious", triage: "m.aiTriage" } as const)[task]);
     if (task === "triage") {

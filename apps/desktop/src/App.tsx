@@ -9,6 +9,7 @@ import { ProfileDialog } from "./components/ProfileDialog";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { LearnDialog } from "./components/LearnDialog";
 import { AgentTerminalDialog } from "./components/AgentTerminalDialog";
+import { GitSyncDialog } from "./components/GitSyncDialog";
 import { SpotlightTour } from "./components/SpotlightTour";
 import { BatchNameDialog } from "./components/BatchNameDialog";
 import { RawOpenDialog } from "./components/RawOpenDialog";
@@ -29,6 +30,8 @@ import { debug } from "./debug";
 import { fromFile, pickFile } from "./files";
 import { t, useT } from "./i18n";
 import { keyOf } from "./keys";
+import { effectiveKey, eventMatchesBinding } from "./shortcuts";
+import { useAppearance } from "./appearance";
 import { useStore } from "./store";
 
 /** The plugin command bound to this key press, if any: `[plugin id, command id]`. */
@@ -57,9 +60,13 @@ export function App() {
       useStore.setState({ session: null, info: null, stats: null, functions: [], cursor: null, loading: null });
       useStore.getState().toast(t("app.engineRestarted"), "error");
     });
+    const offLive = desktop.onLiveUpdated(() => {
+      void useStore.getState().refreshLive();
+    });
     return () => {
       offOpen();
       offRestart();
+      offLive();
     };
   }, []);
 
@@ -103,15 +110,16 @@ export function App() {
       const mod = e.ctrlKey || e.metaKey;
       const key = keyOf(e);
       const typing = (e.target as HTMLElement)?.closest?.("input, textarea");
-      if (mod && key === "o") {
+      const kb = useAppearance.getState().prefs.keybindings;
+      if (eventMatchesBinding(e, effectiveKey("open", kb))) {
         e.preventDefault();
         const src = await pickFile();
         if (src) st.open(src);
-      } else if ((mod && key === "k") || (mod && key === "p")) {
+      } else if (eventMatchesBinding(e, effectiveKey("palette", kb)) || (mod && key === "p")) {
         e.preventDefault();
         st.set("paletteOpen", !st.paletteOpen);
       // The key left of 1 types an apostrophe on the Ukrainian layout: Ctrl with it is still Ctrl+`.
-      } else if (mod && (key === "`" || e.code === "Backquote")) {
+      } else if ((!kb.console && mod && (key === "`" || e.code === "Backquote")) || eventMatchesBinding(e, effectiveKey("console", kb))) {
         e.preventDefault();
         st.set("consoleOpen", !st.consoleOpen);
       } else if ((e.target as HTMLElement)?.closest?.('[aria-modal="true"]')) {
@@ -121,7 +129,7 @@ export function App() {
         const [pid, cid] = pluginHotkey(e, st.plugins.list)!;
         e.preventDefault();
         void st.runPlugin(pid, cid);
-      } else if (typing || st.dialog || st.paletteOpen || st.search || st.xrefsFor != null || st.memoryOpen || st.rawOpen || st.batchName || st.compare || st.agentConnectOpen || st.ledgerOpen || st.profileOpen || !st.session) {
+      } else if (typing || st.dialog || st.paletteOpen || st.search || st.xrefsFor != null || st.memoryOpen || st.rawOpen || st.batchName || st.compare || st.agentConnectOpen || st.ledgerOpen || st.profileOpen || st.gitSyncOpen || !st.session) {
         return;
       } else if (mod && !e.shiftKey && key === "z") {
         e.preventDefault();
@@ -173,10 +181,10 @@ export function App() {
       } else if (e.altKey && key === "ArrowRight") {
         e.preventDefault();
         st.forward();
-      } else if (mod && key === "b") {
+      } else if (eventMatchesBinding(e, effectiveKey("sidebar", kb))) {
         e.preventDefault();
         st.set("sidebarOpen", !st.sidebarOpen);
-      } else if (mod && key === "j") {
+      } else if (eventMatchesBinding(e, effectiveKey("inspector", kb))) {
         e.preventDefault();
         st.set("inspectorOpen", !st.inspectorOpen);
       } else if (!mod && !e.altKey && ["1", "2", "3", "4", "5", "6"].includes(key)) {
@@ -221,6 +229,7 @@ export function App() {
       <ShortcutsDialog />
       <LearnDialog />
       <AgentTerminalDialog />
+      <GitSyncDialog />
       <SpotlightTour />
       <UpdateDialog />
       <RawOpenDialog />

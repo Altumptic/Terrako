@@ -4,7 +4,7 @@ Terrako is in class C, local-first tooling (a reverse-engineering tool, offline,
 
 Status key: ✅ met · ⚠️ met with an exception · ➖ not applicable to class C · ❌ not met
 
-Claim: **Built to Strata 1.1, class C, self-assessed on 2026-12-18**, with the exceptions listed below. Strata (<https://altumptic.com/standards>) is the Altumptic Product Security Baseline; 1.1 has been final since 2026-12-10. Nobody independent has audited this page.
+Claim: **Built to Strata 1.2, class C, self-assessed on 2026-12-28**, with the exceptions listed below. Strata (<https://altumptic.com/standards>) is the Altumptic Product Security Baseline; 1.2 adds explicit crypto migration planning (CRY-3), signed tags / release locks (REL-8/9), dependency age checks (DEP-2), and AI/MCP transparency controls (AI-1/2). Nobody independent has audited this page.
 
 ## Labels
 
@@ -60,7 +60,7 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | Releases are built and signed by CI from a signed tag | ⚠️ | CI builds, signs and attests every file from the tag (`ci.yml` publish job; nothing is uploaded by hand). The tags are annotated but not cryptographically signed: the check is wired (`scripts/verify-tag.mjs`) and enforces once `keys/allowed_signers` lists a key. PSB-EX-9 |
 | Honest, dated notes; no silent security fixes | ✅ | CHANGELOG, release notes template |
 | Nothing is deleted | ✅ | A bad release is withdrawn with a notice |
-| The platform locks each release (1.2, REL-8) | ❌ | The publish job uploads to a draft, publishes it when complete and verifies the lock (`ci.yml`), but release immutability is not yet turned on in the repository settings. Releases already published will stay unlocked |
+| The platform locks each release (1.2, REL-8) | ⚠️ | The publish job uploads to a draft, publishes it when complete and verifies the lock (`ci.yml`); GitHub release immutability must be enabled in repository settings by the owner (PSB-EX-11) |
 | Support table with real dates | ✅ | [SECURITY.md](../SECURITY.md#supported-versions) |
 | Response targets (acknowledgement 72 h; Critical 72 h / 7 days, High 7 / 30 days, Medium 90 days; exploited flaws 24 h / 72 h / 14 days) | ✅ | [SECURITY.md](../SECURITY.md#what-you-can-expect) |
 | Every security fix has an identifier, who is affected and the fixed version (1.2, VUL-3) | ✅ | `scripts/release.mjs check --tag` refuses a *Security* line without them |
@@ -116,6 +116,7 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | PSB-EX-3 | Electron fuse `grantFileProtocolExtraPrivileges` left on | The app is loaded from `file://` and starts workers from it | Navigation blocked, no remote content, CSP; plan: move to a custom `app://` protocol | 2027-04-30 |
 | PSB-EX-5 | macOS builds are ad-hoc signed, not Developer ID-signed or notarised | No Apple Developer Program membership / Developer ID certificate yet ([SIGNING.md](SIGNING.md)); CI signing and notarisation are wired but gated on secrets | `SHA256SUMS` + Sigstore signature + GitHub attestations cover the `.dmg`/`.zip`; the Gatekeeper limitation is stated in the README and [VERIFY.md](VERIFY.md); the app runs after the user allows it once | 2027-04-30 |
 | PSB-EX-9 | Release tags are not cryptographically signed | No maintainer signing key is set up yet | `main` accepts only signed commits through reviewed pull requests; every release file carries a Sigstore-signed checksum and a build attestation that name the workflow and commit. The release workflow checks tag signatures as soon as `keys/allowed_signers` lists a key, and fails without one after the expiry date (`scripts/verify-tag.mjs`) | 2027-04-30 |
+| PSB-EX-11 | Platform release immutability (REL-8) is not yet enabled on GitHub | Repository setting controlled by the owner | Publish job uploads to a draft, publishes atomically, verifies checksums, and attaches Sigstore signatures + build provenance | 2027-04-30 |
 
 An exception without an expiry date is a violation of the baseline; these are reviewed before every release.
 
