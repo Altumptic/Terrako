@@ -79,3 +79,12 @@ test("a Ctrl or Cmd combination does not also run the letter's command in a view
 test("Ctrl+` is found by its physical key too (the Ukrainian layout types an apostrophe there)", () => {
   assert.match(read("src/App.tsx"), /mod && \(key === "`" \|\| e\.code === "Backquote"\)/);
 });
+
+test("a key a view has used does not also run the app's shortcut for it", () => {
+  // Bytes: the digits of a patched byte are not the tab shortcuts 1-6, on any layout, and Cmd+C copies.
+  const hexView = read("src/components/views/HexView.tsx");
+  assert.match(hexView, /const key = keyOf\(e\);\s*if \(\/\^\[0-9a-f\]\$\/\.test\(key\) && !e\.ctrlKey && !e\.metaKey && !e\.altKey\) \{\s*e\.preventDefault\(\);[^}]*?e\.stopPropagation\(\);/);
+  assert.doesNotMatch(hexView, /test\(e\.key\)|parseInt\(e\.key/);
+  // C view: F5 goes to Code; without this the app's F5 brought the C view straight back.
+  assert.match(read("src/components/views/PseudocodeView.tsx"), /key === "F5"\) \{\s*e\.preventDefault\(\);[^}]*?e\.stopPropagation\(\);/);
+});

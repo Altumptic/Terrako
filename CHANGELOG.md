@@ -23,6 +23,8 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - A breakpoint line in the graph has a lighter tint, so the grey code on it stays readable (4.5:1 or more).
 - Shortcuts work with the Ukrainian keyboard layout: N, X, ;, C, D and the others, and the Ctrl and Alt combinations. They also work with Caps Lock on (Ctrl+B and Ctrl+J did not).
 - Ctrl+P, Ctrl+Y and other combinations no longer also run the single-letter command of the listing, the graph or the pseudocode (Ctrl+P could create a function, Ctrl+Y could open the prototype editor).
+- In the Bytes view, typing the digits 1–6 of a byte no longer switches to another tab, the letters A–F work on the Ukrainian keyboard layout, and Cmd+C on macOS no longer patches the selected byte.
+- F5 in the C view goes back to the code; it did nothing.
 
 ## 0.12.0 — 2026-12-28
 

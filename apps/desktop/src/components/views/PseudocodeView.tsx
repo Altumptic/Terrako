@@ -185,6 +185,8 @@ export function PseudocodeView() {
             if ((e.ctrlKey || e.metaKey) && /^[a-z]$/.test(key)) return;
             if (key === "Tab" || key === "F5") {
               e.preventDefault();
+              // The app's own F5 would switch straight back to this view.
+              e.stopPropagation();
               st().set("centerTab", "disasm");
             } else if (key === "n" && mode !== "ssa" && highlight && isVar(highlight)) {
               // A variable is selected: rename it; otherwise N renames the function.
