@@ -166,3 +166,13 @@ test("Preferences and the settings menu offer the same themes, and the separate 
   assert.doesNotMatch(prefs, /pref-contrast/);
   assert.match(read("src/components/MenuBar.tsx"), /\.\.\.THEME_CARD_IDS\.map\(themeItem\)/);
 });
+
+test("keyboard focus shows on the chosen card: its ring is not the focus ring", () => {
+  const css = read("src/styles/dialogs.css").replace(/\r/g, "");
+  const chosen = css.indexOf("\n.theme-card.on {");
+  const focus = css.indexOf("\n.theme-card:focus-visible {");
+  // Both selectors weigh the same, so the focus rule has to come later to win.
+  assert.ok(chosen > 0 && focus > chosen);
+  const offset = (at) => /outline-offset: (-?\d+)px/.exec(css.slice(at, css.indexOf("}", at)))[1];
+  assert.notEqual(offset(focus), offset(chosen));
+});

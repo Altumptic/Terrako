@@ -200,6 +200,11 @@
   color: var(--text);
   font-weight: 600;
 }
+/* The ring of the chosen card is an outline too, so focus has its own: outside the card, with a gap. */
+.theme-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .theme-swatch {
   display: flex;
   height: 40px;
