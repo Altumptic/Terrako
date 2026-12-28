@@ -8,6 +8,7 @@ import { FileSquare } from "../stitch/FileSquare";
 import { archLabel, formatLabel, useStore } from "../store";
 import { AppIcon } from "./Logo";
 import { SettingsMenu } from "./MenuBar";
+import { ProfileBadge } from "./ProfileBadge";
 import { useFormatSize } from "./overview/shared";
 
 const SHORTCUTS: [string, "welcome.key.open" | "welcome.key.go" | "welcome.key.graph" | "welcome.key.pseudo" | "welcome.key.rename" | "welcome.key.comment" | "welcome.key.xrefs" | "welcome.key.back"][] = [
@@ -49,7 +50,10 @@ export function Welcome() {
           <AppIcon size={28} className="brand-mark" />
           <span className="brand-name">{t("app.name")}</span>
         </span>
-        <SettingsMenu only={["file", "help", "settings"]} />
+        <div className="welcome-tools">
+          <ProfileBadge showName />
+          <SettingsMenu only={["file", "help", "settings"]} />
+        </div>
       </header>
       <StitchDivider kind="star" className="welcome-band" />
 

@@ -52,6 +52,41 @@
     display: none;
   }
 }
+.welcome-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.profile-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  max-width: 260px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+.modal.profile {
+  width: min(400px, 94vw);
+}
+.profile-label {
+  display: block;
+  margin-bottom: 6px;
+}
+.modal.profile .input {
+  width: 100%;
+}
+.profile-preview {
+  display: grid;
+  place-items: center;
+  min-height: 140px;
+}
 .welcome-inner {
   max-width: 760px;
   margin: 0 auto;
@@ -1551,6 +1586,8 @@
 .desktop .topbar button,
 .desktop .topbar .settings,
 .desktop .welcome-top button,
+.desktop .topbar .profile-badge,
+.desktop .welcome-top .profile-badge,
 .desktop .welcome-top .settings {
   -webkit-app-region: no-drag;
 }

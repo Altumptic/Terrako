@@ -12,6 +12,7 @@ import { Inspector } from "./Inspector";
 import { AppIcon } from "./Logo";
 import { SettingsMenu } from "./MenuBar";
 import { NavBand } from "./NavBand";
+import { ProfileBadge } from "./ProfileBadge";
 import { useAboutSentence } from "./overview/AboutHeading";
 import { Sidebar } from "./Sidebar";
 import { CallsView } from "./views/CallsView";
@@ -118,6 +119,7 @@ function Header({ facts }: { facts: Facts }) {
           <span className="search-text">{t("header.search.placeholder")}</span>
           <span className="kbd">{t("header.search.hint")}</span>
         </button>
+        <ProfileBadge />
         <SettingsMenu />
       </div>
     </header>

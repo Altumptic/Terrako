@@ -52,6 +52,7 @@ interface State {
   menuOpen: boolean;
   aboutOpen: boolean;
   prefsOpen: boolean;
+  profileOpen: boolean;
   shortcutsOpen: boolean;
   /** Help → Check for updates (desktop app only). */
   updateOpen: boolean;
@@ -217,6 +218,7 @@ export const useStore = create<State>((set, get) => ({
   menuOpen: false,
   aboutOpen: false,
   prefsOpen: false,
+  profileOpen: false,
   shortcutsOpen: false,
   updateOpen: false,
   aiSettingsOpen: false,

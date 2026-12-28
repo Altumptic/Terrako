@@ -300,6 +300,7 @@ export function useMenus(): MenuGroup[] {
         label: t("menu.settings"),
         items: [
           { label: t("m.prefs"), run: () => st().set("prefsOpen", true) },
+          { label: t("m.profile"), run: () => st().set("profileOpen", true) },
           sep,
           langItem("uk", t("lang.uk")),
           langItem("en", t("lang.en")),

@@ -1149,5 +1149,13 @@ export const en: Record<Key, Entry> = {
   "dlg.agent.reaNote": "REA is a separate open-source program by other people. npx downloads it from npm, and it needs Node.js 22.23, 24.22 or newer. It reads files itself, so the hide options above do not apply to what it reads.",
   "dlg.agent.ccTitle": "Command for Claude Code ({shell})",
   "dlg.agent.copied": "Configuration copied",
+  "m.profile": "Profile…",
+  "profile.title": "Your profile",
+  "profile.nick": "Nickname (optional)",
+  "profile.empty": "Type a name and an icon is sewn from it.",
+  "profile.private": "The name stays on this computer. It is not an account and is sent nowhere. The icon is the square altumptic.com/stitch gives for the same word.",
+  "profile.save": "Save",
+  "profile.remove": "Remove",
+  "profile.badge": "Your profile: {name}",
   // @@end dialogs
 };

@@ -1157,6 +1157,14 @@ export const uk = {
   "dlg.agent.reaNote": "REA — окрема відкрита програма інших авторів. npx завантажує її з npm, потрібен Node.js 22.23, 24.22 або новіший. Вона читає файли сама, тому приховування вище не діє на те, що читає вона.",
   "dlg.agent.ccTitle": "Команда для Claude Code ({shell})",
   "dlg.agent.copied": "Налаштування скопійовано",
+  "m.profile": "Профіль…",
+  "profile.title": "Ваш профіль",
+  "profile.nick": "Псевдонім (необов'язково)",
+  "profile.empty": "Введіть ім'я, і з нього вишиється значок.",
+  "profile.private": "Ім'я лишається на цьому комп'ютері. Це не обліковий запис, і воно нікуди не надсилається. Значок — той самий квадрат, який altumptic.com/stitch дає для цього слова.",
+  "profile.save": "Зберегти",
+  "profile.remove": "Прибрати",
+  "profile.badge": "Ваш профіль: {name}",
   // @@end dialogs
 } satisfies Record<string, Entry>;
 
