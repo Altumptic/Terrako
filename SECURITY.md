@@ -18,7 +18,7 @@ Please report privately, not in a public issue.
 | --- | --- |
 | Email | security@altumptic.com |
 | PGP key | <https://altumptic.com/.well-known/pgp-key.txt> |
-| Fingerprint | `117B A978 F332 80B5 12EE 84B5 D278 3C4F DE43 0CA6` (Ed25519 / Cv25519) |
+| Fingerprint | `36E6 4B62 5FF7 D266 0A12 A4FF 0718 3BF4 7A34 168C` (Ed25519 / Cv25519) |
 | Machine-readable | <https://altumptic.com/.well-known/security.txt> |
 
 Reports about a vulnerability go to `security@altumptic.com`; the key above is issued to that address. Everything else (a correction, a question, a fake site, account or app that uses the name) goes to `contact@altumptic.com`. Check the fingerprint above before you trust a copy of the key from anywhere else.
