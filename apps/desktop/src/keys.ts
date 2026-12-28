@@ -19,7 +19,8 @@ export interface KeyPress {
 }
 
 export function keyOf(e: KeyPress): string {
-  const { key, code = "" } = e;
+  // Chromium's autofill sends "keydown" events that have no key at all.
+  const { key = "", code = "" } = e;
   if (/^[!-~]$/.test(key)) return key.toLowerCase();
   // macOS types nothing with some Option combinations ("Dead"); they are still shortcuts.
   if (key === " " || (key.length > 1 && !(key === "Dead" && e.altKey))) return key;

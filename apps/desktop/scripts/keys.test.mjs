@@ -52,6 +52,8 @@ test("the key meant, on the Ukrainian layout, with Caps Lock and on other Latin 
     [{ key: "т" }, "т"],
   ];
   for (const [event, want] of table) assert.equal(keyOf(event), want, JSON.stringify(event));
+  // Autofill's "keydown" has no key: every window listener runs keyOf on it, so it must not throw.
+  assert.equal(keyOf({}), "");
 });
 
 const handlers = ["src/App.tsx", ...readdirSync(join(root, "src/components/views")).map((f) => `src/components/views/${f}`)];
