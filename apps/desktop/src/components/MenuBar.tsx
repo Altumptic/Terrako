@@ -2,13 +2,13 @@ import { Check, ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-reac
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { LINKS } from "../about";
+import { useAppearance, useTheme } from "../appearance";
 import { desktop } from "../engine/client";
 import { debug } from "../debug";
 import { useT, type Key, type TFunction } from "../i18n";
 import { pickFile } from "../files";
-import { readPrefs, savePrefs } from "../prefs";
 import { useStore, type CenterTab } from "../store";
-import { useTheme, type ThemePref } from "../theme";
+import type { ThemePref } from "../theme";
 
 /** Opens a project page: the desktop app hands allow-listed https links to the system browser. */
 function openLink(url: string): void {
@@ -66,9 +66,11 @@ export function useMenus(): MenuGroup[] {
   const history = useStore((s) => s.history);
   const historyIndex = useStore((s) => s.historyIndex);
   const [theme, setTheme] = useTheme();
+  const lang = useAppearance((s) => s.prefs.lang);
+  const setPrefs = useAppearance((s) => s.setPrefs);
   const st = useStore.getState;
 
-  return useMemo(() => buildMenus(t), [t, session, cursor, undoDepth, patches, sidebarOpen, sidebarTab, inspectorOpen, consoleOpen, debugOpen, showBytes, centerTab, dbg, plugins, history, historyIndex, theme]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => buildMenus(t), [t, session, cursor, undoDepth, patches, sidebarOpen, sidebarTab, inspectorOpen, consoleOpen, debugOpen, showBytes, centerTab, dbg, plugins, history, historyIndex, theme, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function buildMenus(t: TFunction): MenuGroup[] {
     const noFile = !session;
@@ -84,7 +86,7 @@ export function useMenus(): MenuGroup[] {
     };
     const tab = (id: CenterTab, key: string): MenuItem => ({ label: t(TAB_KEY[id]), keys: key, checked: centerTab === id, disabled: noFile, run: () => st().set("centerTab", id) });
     const themeItem = (id: ThemePref, label: string): MenuItem => ({ label, checked: theme === id, run: () => setTheme(id) });
-    const langItem = (l: "uk" | "en", label: string): MenuItem => ({ label, checked: readPrefs().lang === l, run: () => savePrefs({ ...readPrefs(), lang: l }) });
+    const langItem = (l: "uk" | "en", label: string): MenuItem => ({ label, checked: lang === l, run: () => setPrefs({ lang: l }) });
     const panel = (id: "names" | "exports" | "symbols" | "classes" | "types" | "bookmarks" | "sections", label: string): MenuItem => ({
       label,
       checked: sidebarOpen && sidebarTab === id,

@@ -6,6 +6,7 @@ import { useT, type TFunction } from "../i18n";
 import { archLabel, formatLabel, useStore } from "../store";
 import { AppIcon } from "./Logo";
 import { SettingsMenu } from "./MenuBar";
+import { useFormatSize } from "./overview/shared";
 
 const SHORTCUTS: [string, "welcome.key.open" | "welcome.key.go" | "welcome.key.graph" | "welcome.key.pseudo" | "welcome.key.rename" | "welcome.key.comment" | "welcome.key.xrefs" | "welcome.key.back"][] = [
   ["Ctrl O", "welcome.key.open"],
@@ -26,18 +27,12 @@ function ago(ts: number, t: TFunction): string {
   return t("ago.day", { count: Math.floor(s / 86400) });
 }
 
-function sizeText(n: number, t: TFunction): string {
-  const f = (v: number) => v.toFixed(1).replace(".", ",");
-  if (n < 1024) return `${n} ${t("unit.b")}`;
-  if (n < 1024 * 1024) return `${f(n / 1024)} ${t("unit.kb")}`;
-  return `${f(n / 1024 / 1024)} ${t("unit.mb")}`;
-}
-
 export function Welcome() {
   const t = useT();
   const open = useStore((s) => s.open);
   const recent = useStore((s) => s.recent);
   const toast = useStore((s) => s.toast);
+  const sizeText = useFormatSize();
 
   const choose = async () => {
     const src = await pickFile();
@@ -104,7 +99,7 @@ export function Welcome() {
                     >
                       <span className="recent-name">{r.name}</span>
                       <span className="recent-meta">
-                        {formatLabel(r.format)} · {archLabel(r.arch)} · {sizeText(r.size, t)} · {ago(r.openedAt, t)}
+                        {formatLabel(r.format)} · {archLabel(r.arch)} · {sizeText(r.size)} · {ago(r.openedAt, t)}
                       </span>
                       <ArrowUpRight size={14} className="recent-go" aria-hidden="true" />
                     </button>

@@ -10,9 +10,8 @@ import "./styles/views.css";
 import "./styles/dialogs.css";
 
 import { App } from "./App";
+import { initAppearance } from "./appearance";
 import { desktop, isDesktop } from "./engine/client";
-import { initPrefs } from "./prefs";
-import { initTheme } from "./theme";
 
 // Desktop shell: custom title bar (drag regions + room for native window controls).
 if (isDesktop) {
@@ -20,8 +19,7 @@ if (isDesktop) {
   // macOS draws its traffic lights over the page instead of the Windows title-bar overlay.
   if (desktop?.platform === "darwin") document.documentElement.classList.add("macos");
 }
-initTheme();
-initPrefs();
+initAppearance();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

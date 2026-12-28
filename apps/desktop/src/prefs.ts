@@ -1,4 +1,4 @@
-/** Display preferences kept on this machine (localStorage): interface size, reduced motion, high contrast and language. The theme has its own store. */
+/** Display preferences kept on this machine (localStorage): interface size, reduced motion, high contrast and language. The theme is kept by theme.ts; appearance.ts is the store the interface uses. */
 
 import { DEFAULT_LANG, isLang, setLang, type Lang } from "./i18n";
 import { syncTitleBar } from "./theme";
@@ -55,7 +55,7 @@ export function readPrefs(): Prefs {
   }
 }
 
-const contrastMedia = typeof window !== "undefined" ? window.matchMedia("(prefers-contrast: more)") : null;
+export const contrastMedia = typeof window !== "undefined" ? window.matchMedia("(prefers-contrast: more)") : null;
 
 /** Whether high contrast is in effect: the saved choice, else the system setting. */
 export function effectiveHighContrast(p: Prefs): boolean {
@@ -83,9 +83,4 @@ export function savePrefs(p: Prefs) {
     /* storage unavailable: the choice lasts until the window closes */
   }
   applyPrefs(p);
-}
-
-export function initPrefs() {
-  applyPrefs(readPrefs());
-  contrastMedia?.addEventListener("change", () => applyPrefs(readPrefs()));
 }

@@ -6,6 +6,9 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 
 ### Fixed
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
+- A language chosen in the settings menu stays: Preferences no longer puts the old one back with the next change there. The theme and language shown as selected are the same in both places, and the navigation band takes the new colours at once.
+- The window starts in the colours of the theme you last used, not in the colours of an old palette.
+- The sizes of recent files use the decimal separator of the interface language.
 
 ## 0.12.0 — 2026-12-28
 

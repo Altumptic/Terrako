@@ -67,18 +67,43 @@ function fileArg(argv) {
   return argv.slice(app.isPackaged ? 1 : 2).find((a) => !a.startsWith("-") && fs.existsSync(a) && fs.statSync(a).isFile()) ?? null;
 }
 
+/** The last colours the page asked for, so that the next start does not flash another theme. */
+const windowColorsFile = () => path.join(app.getPath("userData"), "window-colors.json");
+let savedColors = null;
+
+function loadWindowColors() {
+  try {
+    if (fs.statSync(windowColorsFile()).size > 200) return null;
+    return policy.parseWindowColors(fs.readFileSync(windowColorsFile(), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function saveWindowColors(c) {
+  if (savedColors && savedColors.color === c.color && savedColors.symbolColor === c.symbolColor) return;
+  savedColors = c;
+  try {
+    fs.writeFileSync(windowColorsFile(), JSON.stringify(c), "utf8");
+  } catch {
+    /* read-only data folder: the next start follows the system theme */
+  }
+}
+
 function createWindow() {
+  savedColors = loadWindowColors();
+  const colors = savedColors ?? policy.WINDOW_COLORS[nativeTheme.shouldUseDarkColors ? "dark" : "light"];
   win = new BrowserWindow({
     width: 1480,
     height: 920,
     minWidth: 1000,
     minHeight: 640,
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#1f1e1d" : "#f5f4ee",
+    backgroundColor: colors.color,
     title: "Terrako",
     icon: path.join(ROOT, "build", "icon.png"),
     titleBarStyle: "hidden",
-    titleBarOverlay: nativeTheme.shouldUseDarkColors ? { color: "#1f1e1d", symbolColor: "#c3c1b8", height: 38 } : { color: "#f5f4ee", symbolColor: "#4d4c48", height: 38 },
+    titleBarOverlay: { color: colors.color, symbolColor: colors.symbolColor, height: 38 },
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -682,12 +707,13 @@ ipcMain.on("path:allow", (e, p) => {
 
 ipcMain.on("app:titlebar", (e, c) => {
   if (!trusted(e)) return;
-  const hex = /^#[0-9a-f]{6}$/i;
-  if (win && c && hex.test(c.color) && hex.test(c.symbolColor)) {
+  const colors = policy.windowColors(c);
+  if (win && colors) {
     // Missing on macOS: calling it there throws out of this handler and Electron shows an
     // "A JavaScript error occurred in the main process" dialog on every theme change.
-    if (policy.titleBarOverlaySupported(process.platform)) win.setTitleBarOverlay({ color: c.color, symbolColor: c.symbolColor, height: 38 });
-    win.setBackgroundColor(c.color);
+    if (policy.titleBarOverlaySupported(process.platform)) win.setTitleBarOverlay({ color: colors.color, symbolColor: colors.symbolColor, height: 38 });
+    win.setBackgroundColor(colors.color);
+    saveWindowColors(colors);
   }
 });
 

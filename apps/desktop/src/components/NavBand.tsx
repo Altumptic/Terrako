@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useAppearance } from "../appearance";
 import { useT, type Key } from "../i18n";
 import { fmtAddr, useStore } from "../store";
-import { cssVar, useTheme } from "../theme";
+import { cssVar } from "../theme";
 
 interface Span {
   start: number;
@@ -18,7 +19,7 @@ export function NavBand() {
   const info = useStore((s) => s.info)!;
   const functions = useStore((s) => s.functions);
   const cursor = useStore((s) => s.cursor);
-  const [, , theme] = useTheme();
+  const revision = useAppearance((s) => s.revision);
   const ref = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState<{ x: number; va: number } | null>(null);
 
@@ -103,7 +104,7 @@ export function NavBand() {
     const ro = new ResizeObserver(draw);
     ro.observe(c);
     return () => ro.disconnect();
-  }, [layout, cursor, theme]);
+  }, [layout, cursor, revision]);
 
   const at = (e: React.MouseEvent) => {
     const r = e.currentTarget.getBoundingClientRect();

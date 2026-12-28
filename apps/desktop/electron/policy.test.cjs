@@ -92,3 +92,25 @@ test("raw image options: a known CPU and plain integers only, nothing else passe
   // Every CPU the page may name is one the engine knows.
   assert.ok(policy.RAW_ARCHES.has("riscv64") && policy.RAW_ARCHES.has("x86-64"));
 });
+
+test("saved window colours: two #rrggbb strings and nothing else", () => {
+  const good = { color: "#161917", symbolColor: "#A9ACA4" };
+  assert.deepEqual(policy.windowColors({ ...good, height: 1e9, extra: "<script>" }), good);
+  assert.deepEqual(policy.parseWindowColors(JSON.stringify(good)), good);
+  for (const bad of [null, undefined, [], "#161917", {}, { color: "#161917" }, { color: ["#161917"], symbolColor: "#161917" }, { color: "#161917", symbolColor: "red" }, { color: "#1619170", symbolColor: "#161917" }, { color: "#161917\n", symbolColor: "#161917" }]) {
+    assert.equal(policy.windowColors(bad), null, JSON.stringify(bad));
+  }
+  for (const bad of [undefined, "", "{", "null", "[]", "1", `{"color":"#161917","symbolColor":"#161917","pad":"${"x".repeat(400)}"}`]) {
+    assert.equal(policy.parseWindowColors(bad), null, String(bad).slice(0, 40));
+  }
+});
+
+test("the colours used before a theme is applied are the tokens of the light and dark themes", () => {
+  const css = require("node:fs").readFileSync(path.join(__dirname, "..", "src", "styles", "app.css"), "utf8");
+  const token = (block, name) => new RegExp(`${name}: (#[0-9a-f]{6});`).exec(css.slice(css.indexOf(block)))[1];
+  for (const [theme, block] of [["light", ":root {"], ["dark", ':root[data-theme="dark"] {']]) {
+    assert.deepEqual(policy.WINDOW_COLORS[theme], { color: token(block, "--bg-window"), symbolColor: token(block, "--text-2") }, theme);
+  }
+  const main = require("node:fs").readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  assert.doesNotMatch(main, /#[0-9a-f]{6}\b/i, "main.cjs takes its colours from policy.cjs");
+});

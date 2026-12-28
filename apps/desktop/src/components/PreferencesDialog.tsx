@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-import { CODE_SIZES, DEFAULTS, effectiveHighContrast, readPrefs, SCALES, savePrefs, type DefaultTabPref, type Prefs, type PseudoModePref } from "../prefs";
+import { useAppearance, useTheme } from "../appearance";
+import { CODE_SIZES, DEFAULTS, effectiveHighContrast, SCALES, type DefaultTabPref, type PseudoModePref } from "../prefs";
 import { DEFAULT_ANALYSIS, MIN_STRING_LENGTHS, readAnalysisOptions, saveAnalysisOptions, type AnalysisOptions } from "../analysisOptions";
 import { desktop } from "../engine/client";
 import { fmtAddr, useStore } from "../store";
-import { useTheme, type ThemePref } from "../theme";
+import type { ThemePref } from "../theme";
 import { LANGS, useT, type Key } from "../i18n";
 import { useModal } from "./useModal";
 
@@ -33,7 +34,8 @@ export function PreferencesDialog() {
   const info = useStore((s) => s.info);
   const noreturn = useStore((s) => s.annotations.noreturn_functions) ?? [];
   const [theme, setTheme] = useTheme();
-  const [prefs, setPrefs] = useState<Prefs>(readPrefs);
+  const prefs = useAppearance((s) => s.prefs);
+  const change = useAppearance((s) => s.setPrefs);
   const ref = useRef<HTMLDivElement>(null);
   const [analysis, setAnalysis] = useState<AnalysisOptions>(readAnalysisOptions);
   useModal(ref, open);
@@ -59,10 +61,6 @@ export function PreferencesDialog() {
     setAnalysis(o);
     saveAnalysisOptions(o);
   };
-  const change = (p: Prefs) => {
-    setPrefs(p);
-    savePrefs(p);
-  };
   /** Closes this dialog first: only one dialog is open at a time. */
   const openInstead = (dialog: "aiSettingsOpen" | "agentConnectOpen" | "ledgerOpen") => {
     close();
@@ -79,7 +77,7 @@ export function PreferencesDialog() {
           <label id="pref-lang">{t("pref.language")}</label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-lang">
             {LANGS.map((l) => (
-              <button key={l} role="radio" aria-checked={prefs.lang === l} lang={l} className={`pref-seg-btn${prefs.lang === l ? " on" : ""}`} onClick={() => change({ ...prefs, lang: l })}>
+              <button key={l} role="radio" aria-checked={prefs.lang === l} lang={l} className={`pref-seg-btn${prefs.lang === l ? " on" : ""}`} onClick={() => change({ lang: l })}>
                 {t(l === "uk" ? "lang.uk" : "lang.en")}
               </button>
             ))}
@@ -101,7 +99,7 @@ export function PreferencesDialog() {
           <label id="pref-size">{t("dlg.prefs.size")}</label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-size">
             {SCALES.map((s) => (
-              <button key={s} role="radio" aria-checked={prefs.scale === s} className={`pref-seg-btn${prefs.scale === s ? " on" : ""}`} onClick={() => change({ ...prefs, scale: s })}>
+              <button key={s} role="radio" aria-checked={prefs.scale === s} className={`pref-seg-btn${prefs.scale === s ? " on" : ""}`} onClick={() => change({ scale: s })}>
                 {Math.round(s * 100)}%
               </button>
             ))}
@@ -113,7 +111,7 @@ export function PreferencesDialog() {
           </label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-code">
             {CODE_SIZES.map((s) => (
-              <button key={s} role="radio" aria-checked={prefs.codeSize === s} className={`pref-seg-btn${prefs.codeSize === s ? " on" : ""}`} onClick={() => change({ ...prefs, codeSize: s })}>
+              <button key={s} role="radio" aria-checked={prefs.codeSize === s} className={`pref-seg-btn${prefs.codeSize === s ? " on" : ""}`} onClick={() => change({ codeSize: s })}>
                 {s}
               </button>
             ))}
@@ -123,19 +121,19 @@ export function PreferencesDialog() {
           <label htmlFor="pref-contrast">
             {t("dlg.prefs.contrast")} <span className="tech">{t("dlg.prefs.contrast.tech")}</span>
           </label>
-          <input id="pref-contrast" type="checkbox" checked={effectiveHighContrast(prefs)} onChange={(e) => change({ ...prefs, highContrast: e.target.checked })} />
+          <input id="pref-contrast" type="checkbox" checked={effectiveHighContrast(prefs)} onChange={(e) => change({ highContrast: e.target.checked })} />
         </div>
         <div className="pref-row">
           <label htmlFor="pref-motion">
             {t("dlg.prefs.motion")} <span className="tech">{t("dlg.prefs.motion.tech")}</span>
           </label>
-          <input id="pref-motion" type="checkbox" checked={prefs.reduceMotion} onChange={(e) => change({ ...prefs, reduceMotion: e.target.checked })} />
+          <input id="pref-motion" type="checkbox" checked={prefs.reduceMotion} onChange={(e) => change({ reduceMotion: e.target.checked })} />
         </div>
         <div className="pref-row">
           <label id="pref-start">{t("dlg.prefs.startTab")}</label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-start">
             {START_TABS.map((m) => (
-              <button key={m.id} role="radio" aria-checked={prefs.defaultTab === m.id} className={`pref-seg-btn${prefs.defaultTab === m.id ? " on" : ""}`} onClick={() => change({ ...prefs, defaultTab: m.id })}>
+              <button key={m.id} role="radio" aria-checked={prefs.defaultTab === m.id} className={`pref-seg-btn${prefs.defaultTab === m.id ? " on" : ""}`} onClick={() => change({ defaultTab: m.id })}>
                 {t(m.label)}
               </button>
             ))}
@@ -145,7 +143,7 @@ export function PreferencesDialog() {
           <label id="pref-pseudo">{t("dlg.prefs.pseudoMode")}</label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-pseudo">
             {PSEUDO_MODES.map((m) => (
-              <button key={m.id} role="radio" aria-checked={prefs.defaultPseudoMode === m.id} className={`pref-seg-btn${prefs.defaultPseudoMode === m.id ? " on" : ""}`} onClick={() => change({ ...prefs, defaultPseudoMode: m.id })}>
+              <button key={m.id} role="radio" aria-checked={prefs.defaultPseudoMode === m.id} className={`pref-seg-btn${prefs.defaultPseudoMode === m.id ? " on" : ""}`} onClick={() => change({ defaultPseudoMode: m.id })}>
                 {m.label}
               </button>
             ))}
@@ -153,7 +151,7 @@ export function PreferencesDialog() {
         </div>
         <div className="pref-row">
           <label htmlFor="pref-bytes">{t("dlg.prefs.showBytes")}</label>
-          <input id="pref-bytes" type="checkbox" checked={prefs.showBytesDefault} onChange={(e) => change({ ...prefs, showBytesDefault: e.target.checked })} />
+          <input id="pref-bytes" type="checkbox" checked={prefs.showBytesDefault} onChange={(e) => change({ showBytesDefault: e.target.checked })} />
         </div>
         <h3 className="pref-section">{t("dlg.prefs.analysis")}</h3>
         <div className="pref-row">
