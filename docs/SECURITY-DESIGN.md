@@ -73,14 +73,22 @@ Use a virtual machine for these:
 
 ## Hashes and crypto
 
-Terrako doesn't encrypt anything and has no accounts or keys of its own.
+Terrako has no accounts and no keys of its own. The one thing it encrypts is the AI assistant's API key, with the operating system's keystore. The table lists every place an algorithm is used, by Terrako or for its releases, and what has to happen before anything that a quantum computer could break (RSA, elliptic curves) is replaced.
 
-| Use | Algorithm | Notes |
+| Use | Algorithm | Post-quantum: what has to happen |
 | --- | --- | --- |
-| Identifying a file for its annotations | SHA-256 | |
-| Hashes shown to the user | SHA-256, SHA-1, MD5, imphash | Only for matching other tools and threat feeds, never for a security decision |
-| Release integrity | SHA-256, Sigstore keyless signature, GitHub attestations | [VERIFY.md](VERIFY.md) |
-| FLIRT signatures | CRC-16 | Pattern matching, not integrity |
+| Signature on `SHA256SUMS` | Sigstore keyless: ECDSA P-256 certificate from Fulcio, logged in Rekor | Vulnerable. Sigstore has to issue and verify post-quantum signatures; then the release workflow and [VERIFY.md](VERIFY.md) move to them |
+| Build provenance and SBOM attestations | Sigstore, through GitHub | Vulnerable. GitHub and Sigstore have to move first |
+| Release tags | SSH Ed25519 (no maintainer key is listed yet) | Vulnerable. OpenSSH and git have to sign with a post-quantum algorithm (ML-DSA); then a new key replaces the listed one |
+| Commit signatures on `main` | The committer's signing key (RSA or elliptic curve), checked by GitHub | Vulnerable. git and GitHub have to accept post-quantum signatures |
+| Encrypting a vulnerability report to us | OpenPGP, Ed25519 / Cv25519 | Vulnerable. OpenPGP tools have to support post-quantum keys; then Altumptic publishes a new key |
+| Update check (only when you press it) and a hosted AI model (only if you set one up) | TLS 1.2 or newer, key exchange chosen by Chromium (update check) or Node.js (assistant) with the server | Depends on the server and on Electron: protected when both agree on a hybrid post-quantum key exchange. Terrako does not choose it |
+| GDB remote protocol (an outside protocol) | **None: no encryption and no authentication** | Nothing to replace. Use it on the same computer, or through an SSH tunnel; the app warns before connecting elsewhere |
+| AI API key at rest | The operating system's keystore (`safeStorage`; symmetric) | Not affected in practice; the operating system owns it |
+| Identifying a file, ledger chains, release checksums, integrity of the app archive | SHA-256 | Not affected |
+| Hashes shown to the user | SHA-256, SHA-1, MD5, imphash | Not a security use: only to match other tools and threat feeds, never for a decision |
+| FLIRT signatures | CRC-16 | Not a security use: pattern matching |
+| Windows Authenticode and Apple code signing | Not used yet (RSA when they are) | Microsoft and Apple have to accept post-quantum certificates |
 
 ## Network
 

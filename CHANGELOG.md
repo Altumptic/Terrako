@@ -5,6 +5,8 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 ## Unreleased
 
 ### Changed
+- The security design lists every cryptographic algorithm Terrako and its releases depend on, and what has to happen
+  before each one that a quantum computer could break is replaced.
 - 2026-12-28: SECURITY.md promises an acknowledgement within 72 hours, and a warning within 24 hours when a flaw
   is already being exploited. It now says what the published end dates mean: a flaw in a listed version is fixed in
   the newest release. No date moved. Each security line of 0.12.0 now has an identifier, says who is affected and
