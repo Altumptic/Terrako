@@ -1,6 +1,6 @@
 # Open work: what is left, who can do it, how to tell it is done
 
-The [roadmap](ROADMAP.md) says what exists. This page covers the seven items that need more than a patch: for each, what it is, who can do it (an agent with CI, or a person), how to check it, and what counts as done. Update it in the same change that moves an item.
+The [roadmap](ROADMAP.md) says what exists. This page covers the older items that need more than a patch: for each, what it is, who can do it (an agent with CI, or a person), how to check it, and what counts as done. Update it in the same change that moves an item.
 
 Rules for all of them:
 
@@ -13,6 +13,8 @@ Rules for all of them:
 Scalar `float` and `double` are lifted on AArch64, ARM32, Thumb-2, RISC-V, MIPS and PowerPC and compared with QEMU ([VERIFICATION.md](VERIFICATION.md#floating-point)).
 
 **Open.** Vector instructions outside AArch64, and on AArch64 those on parts of a register (`v0.8b`, one lane), shuffles, widening and reductions; a register used both whole and as a scalar; vector operations are not compared with a compiler; NaN ordering (compares are written as C writes them); PowerPC 32 and big-endian conversions through the halves of a stack `double`.
+
+**Who.** An agent; verification only through CI (the QEMU job), because it needs the cross compilers.
 
 **Done when.** The form is a value in the pseudocode and the comparison generates it with no mismatch.
 
@@ -55,9 +57,9 @@ Write findings as issues with the screen reader, its version and the steps; an a
 
 **Done when.** The checklist passes on two screen readers and the result is recorded in [PRIVACY.md](PRIVACY.md#accessibility) with the date and versions.
 
-## 6. Flatpak: the window inside the sandbox (done)
+## 6. Flatpak
 
-CI opens the window of the built Flatpak under a virtual display (`.github/workflows/flatpak.yml`, #126).
+Done: CI builds the Flatpak, runs the engine and opens the window inside the sandbox, and keeps a screenshot (artifact `flatpak-window`).
 
 ## 7. Flathub submission
 
