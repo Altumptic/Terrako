@@ -8,6 +8,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - A saved API key is sent only to the server it was entered for. Before, choosing another preset or address kept the key, and the next request, model list or test sent it to the new server. The settings dialog now says when the server in the field has no key.
 - The assistant cuts off a reply that is too large while it arrives. Before, the whole reply was read into memory first.
 - The assistant tells the model that the code and reports it sends are untrusted data from the file, not instructions. With string redaction on, the prompt itself is no longer redacted (the "Suggest a name" prompt lost its field names).
+- A knowledge-base folder from someone else (`paranoia memory sync-export` / `sync-import`) can no longer make Terrako overwrite or read other files through links. Import reads at most 1 MiB a file, and a file it cannot read is named in the error.
 
 ### Fixed
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
