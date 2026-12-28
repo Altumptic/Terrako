@@ -4,11 +4,13 @@
 //   node scripts/release.mjs check [--tag vX.Y.Z[-rc.N]]   versions agree everywhere; changelog entry exists
 //   node scripts/release.mjs notes --tag vX.Y.Z[-rc.N] [--out FILE]   GitHub release notes from CHANGELOG.md
 //   node scripts/release.mjs bump X.Y.Z [--date YYYY-MM-DD]   set the version everywhere, close "Unreleased"
+//   node scripts/release.mjs rc-gate --tag vX.Y.Z --releases FILE   a final tag needs an old enough candidate
 //
 // Versioning rules are in docs/RELEASING.md. In short: the files and the tag carry the same
 // version (Strata 1.1, §1.4): `0.10.0-rc.2` in the files is tagged `v0.10.0-rc.2` and marked
 // as a pre-release; the release itself is `0.10.0`. The CHANGELOG has one section per
 // `X.Y.Z`, shared by its candidates.
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +50,7 @@ export function versions() {
   const plock = JSON.parse(read("apps/desktop/package-lock.json"));
   out.push({ where: "apps/desktop/package-lock.json", version: plock.version });
   out.push({ where: 'apps/desktop/package-lock.json packages[""]', version: plock.packages?.[""]?.version });
+  out.push({ where: "CITATION.cff", version: /^version:\s*"([^"]+)"/m.exec(read("CITATION.cff"))?.[1] });
   return out;
 }
 
@@ -59,6 +62,30 @@ export function sections(changelog) {
     const title = p.slice(0, nl).trim();
     const m = /^(\d+\.\d+\.\d+)\s+—\s+(\d{4}-\d{2}-\d{2})$/.exec(title);
     return { title, version: m?.[1] ?? null, date: m?.[2] ?? null, body: p.slice(nl + 1).trim() };
+  });
+}
+
+const FLAW_ID = "(?:CVE-\\d{4}-\\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}|TERRAKO-\\d{4}-\\d{2,})";
+const FLAW_LINE = new RegExp(`^- \\*\\*${FLAW_ID}(?:, ${FLAW_ID})*\\*\\* \\((?:Critical|High|Medium|Low)\\)\\. Affected: .+?\\. Fixed: (\\d+\\.\\d+\\.\\d+)\\. \\S`);
+
+/**
+ * No security fix is silent or anonymous (Strata VUL-3): everything under "### Security" is a
+ * bullet with an identifier, a severity, who is affected and the version that fixes it.
+ * `body` is one CHANGELOG section and `version` its X.Y.Z.
+ */
+export function securityProblems(body, version) {
+  const part = /^### Security[ \t]*$([\s\S]*?)(?=^### |(?![\s\S]))/m.exec(body)?.[1] ?? "";
+  const bullets = [];
+  for (const line of part.split("\n")) {
+    if (!line.trim()) continue;
+    if (/^\s+/.test(line) && bullets.length) bullets[bullets.length - 1] += ` ${line.trim()}`;
+    else bullets.push(line.trimEnd());
+  }
+  return bullets.flatMap((b) => {
+    const fixed = FLAW_LINE.exec(b)?.[1];
+    if (fixed === version) return [];
+    const why = fixed ? `says "Fixed: ${fixed}"` : 'is not "- **ID** (Severity). Affected: … . Fixed: X.Y.Z. Text"';
+    return [`CHANGELOG.md ${version}, Security: "${b.slice(0, 70)}…" ${why}`];
   });
 }
 
@@ -83,6 +110,7 @@ export function check({ tag } = {}) {
   if (tag) {
     if (!entry) problems.push(`CHANGELOG.md has no "## ${core(base)} — YYYY-MM-DD" section`);
     else if (!/^###? /m.test(entry.body) && !/^- /m.test(entry.body)) problems.push(`CHANGELOG.md section ${core(base)} is empty`);
+    else problems.push(...securityProblems(entry.body, core(base)));
     if (parsed && !parsed.pre && unreleased && /^- /m.test(unreleased.body)) {
       problems.push('CHANGELOG.md still lists entries under "Unreleased"; move them into the release section');
     }
@@ -94,16 +122,18 @@ export function check({ tag } = {}) {
   }
   for (const s of all) if (s.title !== "Unreleased" && !s.version) problems.push(`CHANGELOG.md: heading "## ${s.title}" is neither "Unreleased" nor "X.Y.Z — YYYY-MM-DD"`);
   problems.push(...forbiddenWords());
+  problems.push(...docsCurrent(core(base)));
+  problems.push(...labelLinks(read("README.md"), (p) => (existsSync(file(p)) && statSync(file(p)).isFile() ? read(p) : null)));
   return problems;
 }
 
 /** Words the Altumptic baseline forbids in marketing (PSB 1.1). docs/PSB.md and this script quote them. */
 const FORBIDDEN = /military[- ]grade|unhackable|100 ?% anonymous|ai[- ]secured/i;
 
-/** The README, the documentation and the interface text must not use them. */
+/** The README, the documentation, the site and the interface text must not use them. */
 export function forbiddenWords() {
   const out = [];
-  const roots = ["README.md", "SECURITY.md", "CHANGELOG.md", "docs", "apps/desktop/src"];
+  const roots = ["README.md", "SECURITY.md", "CHANGELOG.md", "docs", "site", "apps/desktop/src"];
   const walk = (rel) => {
     const abs = file(rel);
     if (!existsSync(abs)) return;
@@ -116,6 +146,49 @@ export function forbiddenWords() {
   };
   roots.forEach(walk);
   return out;
+}
+
+/**
+ * The README and the site may not speak of another version as the one they describe
+ * ("Version 0.11.0 has no …" after 0.12.0 is out). "From 0.10.0" and the like are history.
+ */
+export function docsCurrent(version, texts = { "README.md": read("README.md"), "site/index.html": read("site/index.html") }) {
+  return Object.entries(texts).flatMap(([name, text]) =>
+    [...text.matchAll(/\bversion v?(\d+\.\d+\.\d+)/gi)]
+      .filter((m) => m[1] !== version)
+      .map((m) => `${name} speaks of version ${m[1]}; the current one is ${version}`),
+  );
+}
+
+/** GitHub's anchor for a heading. */
+const slug = (heading) => heading.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replaceAll(" ", "-");
+
+/**
+ * Every label on the README links to its proof (Strata DOC-3): a web page, or a file of this
+ * repository, and the heading in it when there is an anchor. `readFile` returns null for a
+ * path that is not a file.
+ */
+export function labelLinks(readme, readFile) {
+  const line = readme.split("\n").find((l) => l.includes("`PSB-C`"));
+  if (!line) return ["README.md has no line of labels"];
+  const problems = [];
+  const labels = line.replace(/\(\[what these mean\].*$/, "").split("·").map((s) => s.trim()).filter(Boolean);
+  for (const label of labels) {
+    const m = /^\[`([A-Z0-9:_-]+)`\]\(([^)]+)\)$/.exec(label);
+    if (!m) {
+      problems.push(`README.md: the label ${label} does not link to its proof`);
+      continue;
+    }
+    const [, name, target] = m;
+    if (target.startsWith("https://")) continue;
+    const [path, anchor] = target.split("#");
+    const text = readFile(path);
+    if (text === null) problems.push(`README.md: ${name} links to ${path}, which does not exist`);
+    else if (anchor && ![...text.matchAll(/^#{1,6} +(.+?) *$/gm)].some((h) => slug(h[1]) === anchor)) {
+      problems.push(`README.md: ${name} links to #${anchor}, and ${path} has no such heading`);
+    }
+  }
+  return problems;
 }
 
 function cmp(a, b) {
@@ -139,6 +212,81 @@ export function notes(tag) {
   return `${head}${entry.body}\n\n${template}`.replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
+/** Days a candidate has to be public before its release (Strata REL-5). */
+const SOAK_DAYS = { major: 14, minor: 7, patch: 1 };
+/** Files a release may change after its candidate by the version number only. */
+const MANIFESTS = ["Cargo.toml", "Cargo.lock", "apps/desktop/package.json", "apps/desktop/package-lock.json"];
+/** Files a release may change freely after its candidate: none of them is built into the program. */
+const NOT_CODE = /^(CITATION\.cff|docs\/.*|site\/.*|.*\.md)$/;
+
+/** 0.y.0 counts as a minor release. */
+function releaseKind(version) {
+  const [, minor, patch] = version.split(".").map(Number);
+  return patch ? "patch" : minor ? "minor" : "major";
+}
+
+/** The candidate of `tag`'s version with the highest number among the published pre-releases. */
+export function newestRc(tag, releases) {
+  const version = parseTag(tag)?.version;
+  return (releases ?? [])
+    .map((r) => ({ ...r, parsed: parseTag(r.tag_name ?? "") }))
+    .filter((r) => r.parsed?.pre && r.parsed.version === version && r.prerelease && !r.draft && r.published_at)
+    .sort((a, b) => b.parsed.rc - a.parsed.rc)[0] ?? null;
+}
+
+/**
+ * Why a final release may not go out yet; an empty list means it may. Candidates are never gated.
+ * `changedFiles` are the paths that differ between the newest candidate's tag and `tag`, and
+ * `contents(path)` gives the [candidate, release] text of one of them.
+ *
+ * An urgent security or data-loss fix skips the candidate when its CHANGELOG section has a line
+ * starting "Urgent:" (why) and one starting "Tested instead:"; the release notes carry both.
+ */
+export function rcGate({ tag, releases, changedFiles = [], contents, changelog, now = Date.now() }) {
+  const parsed = parseTag(tag);
+  if (!parsed) return [`tag "${tag}" is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N`];
+  if (parsed.pre) return [];
+  const body = sections(changelog).find((s) => s.version === parsed.version)?.body ?? "";
+  const urgent = /^Urgent:[ \t]+\S/m.test(body);
+  const tested = /^Tested instead:[ \t]+\S/m.test(body);
+  if (urgent && tested) return [];
+  if (urgent || tested) return [`CHANGELOG.md section ${parsed.version} needs both an "Urgent:" and a "Tested instead:" line to skip the candidate`];
+
+  const kind = releaseKind(parsed.version);
+  const days = SOAK_DAYS[kind];
+  const rc = newestRc(tag, releases);
+  if (!rc) return [`there is no published release candidate of ${parsed.version}; a ${kind} release needs one that is ${days} day(s) old`];
+  const problems = [];
+  const age = (now - Date.parse(rc.published_at)) / 86400000;
+  if (!(age >= days)) problems.push(`${rc.tag_name} was published ${age.toFixed(1)} days ago; a ${kind} release needs ${days}`);
+  const full = tag.slice(1);
+  for (const path of changedFiles) {
+    if (NOT_CODE.test(path)) continue;
+    if (MANIFESTS.includes(path)) {
+      const [before, after] = contents(path);
+      if (before.replaceAll(rc.tag_name.slice(1), full) === after) continue;
+      problems.push(`${path} changed after ${rc.tag_name} by more than the version number; make another candidate`);
+    } else {
+      problems.push(`${path} changed after ${rc.tag_name}; make another candidate`);
+    }
+  }
+  return problems;
+}
+
+/** What differs between two tags of the repository in `cwd`. */
+export function tagChanges(from, to, cwd = root) {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+  const changedFiles = git("diff", "--name-only", "--no-renames", "-z", `refs/tags/${from}`, `refs/tags/${to}`, "--").split("\0").filter(Boolean);
+  const show = (tag, path) => (git("ls-tree", "--name-only", `refs/tags/${tag}`, "--", path) ? git("show", `refs/tags/${tag}:${path}`) : "");
+  return { changedFiles, contents: (path) => [show(from, path), show(to, path)] };
+}
+
+/** `gh api` output: a JSON array, or one object per line (`--paginate --jq '.[] | …'`). */
+export function parseReleases(text) {
+  const t = text.trim();
+  return t.startsWith("[") ? JSON.parse(t) : t.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+}
+
 /** Set the version in every file and turn "Unreleased" into the new release section. */
 export function bump(version, date) {
   if (!VERSION.test(version)) throw new Error(`"${version}" is not MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-rc.N`);
@@ -156,6 +304,7 @@ export function bump(version, date) {
     if (lock.packages?.[""]) lock.packages[""].version = version;
     return JSON.stringify(lock, null, 2) + "\n";
   });
+  edit("CITATION.cff", (t) => t.replace(/^(version:\s*")[^"]+(")/m, `$1${version}$2`).replace(/^(date-released:\s*")[^"]+(")/m, `$1${date}$2`));
   edit("CHANGELOG.md", (t) => {
     if (!/^## Unreleased\s*$/m.test(t)) throw new Error('CHANGELOG.md has no "## Unreleased" section');
     return closeUnreleased(t, core(version), date);
@@ -188,12 +337,22 @@ function main(argv) {
       const text = notes(tag);
       const out = opt("--out");
       if (out) writeFileSync(out, text); else process.stdout.write(text);
+    } else if (cmd === "rc-gate") {
+      const tag = opt("--tag");
+      const file_ = opt("--releases");
+      if (!tag || !file_) throw new Error("--tag and --releases are required");
+      const releases = parseReleases(readFileSync(file_, "utf8"));
+      const rc = parseTag(tag)?.pre ? null : newestRc(tag, releases);
+      const changes = rc ? tagChanges(rc.tag_name, tag) : {};
+      const problems = rcGate({ tag, releases, ...changes, changelog: read("CHANGELOG.md") });
+      if (problems.length) { for (const p of problems) console.error(`release candidate check: ${p}`); process.exit(1); }
+      console.log(`release candidate check: ok (${tag}${rc ? `, after ${rc.tag_name}` : ""})`);
     } else if (cmd === "bump") {
       const version = rest[0];
       bump(version, opt("--date") ?? new Date().toISOString().slice(0, 10));
       console.log(`bumped to ${version}; review with git diff, then run: node scripts/release.mjs check`);
     } else {
-      console.error("usage: release.mjs check [--tag TAG] | notes --tag TAG [--out FILE] | bump X.Y.Z [--date YYYY-MM-DD]");
+      console.error("usage: release.mjs check [--tag TAG] | notes --tag TAG [--out FILE] | bump X.Y.Z [--date YYYY-MM-DD] | rc-gate --tag TAG --releases FILE");
       process.exit(2);
     }
   } catch (e) {

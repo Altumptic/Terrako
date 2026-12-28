@@ -55,11 +55,14 @@ flowchart LR
 | A shared or pulled knowledge-base folder makes export overwrite other files, or import read them | `sync-export` refuses a link (or junction) in place of `manifest.json`, `functions/`, `sources/` or a file it would write, and writes through a new temporary file that is renamed into place. `sync-import` skips links and special files, refuses a linked folder, reads at most 1 MiB a file and 200 000 files a folder, and names the file it cannot parse. The text of imported entries is still what a colleague wrote | `export_never_writes_through_a_link`, `import_skips_links_and_names_a_bad_file` in `paranoia-db/src/sync.rs` |
 | A compromised renderer misuses the knowledge base | The page gets four methods (stats, learn, recall, forget) and no file paths; export and import exist only in the CLI | `policy.memoryMethodAllowed` |
 | An agent asks the MCP server for files outside the samples folder | `open_binary` resolves the path, symlinks included, and refuses anything outside `--root`; no other tool takes a path | `files_outside_the_roots_are_refused` in `mcp.rs` |
-| Strings in a sample try to instruct the agent | The server tells the client that file content is data; write tools are off by default; `--redact-strings` keeps strings from the model. Section, import and function names in the triage report are kept to one line without control characters, so they cannot pose as lines of their own. Whether a model obeys injected text is outside our control | `handshake_and_tool_list`, `redaction_and_ledger` in `mcp.rs` |
+| Strings in a sample try to instruct the agent | The server tells the client that file content is data; write tools are off by default; `--redact-strings` keeps strings from the model. Section, import and function names in the triage report are kept to one line without control characters, so they cannot pose as lines of their own. Whether a model obeys injected text is outside our control; without `--allow-writes` obeying it changes nothing | `a_sample_that_tries_to_instruct_changes_nothing`, `redaction_and_ledger` in `mcp.rs`; `ai.test.cjs` for the assistant |
 | An agent saves text that forges or hides lines in listings and in later tool output | MCP write tools limit the length of names, comments and types and refuse control characters (except line breaks in comments), direction overrides and invisible characters | `write_tools_refuse_unreasonable_text` in `mcp.rs` |
 | A crafted file crashes the MCP server | Each tool call is guarded and returns an error instead; output is capped at 60 000 characters | `mcp.rs` |
 | A tampered download | Each release has `SHA256SUMS`, a Sigstore signature, build provenance attestations and an SBOM | [VERIFY.md](VERIFY.md) |
-| A vulnerable dependency | `cargo audit` and `npm audit` block releases (one accepted packaging-tool advisory, PSB-EX-4); actions pinned to commit hashes; Dependabot | `.github/workflows/ci.yml` |
+| A release built from a tag someone else made | The release workflow checks the tag's signature against `keys/allowed_signers` as `main` has it, before anything is built. No key is listed yet, so this does not protect anything until one is (PSB-EX-9) | `scripts/verify-tag.mjs` |
+| A build step or an outside package takes over the signing of a release | Only the publish job can write or sign; it installs no packages and restores no cache. Actions are pinned to commits, nothing runs on `pull_request_target`, and jobs that read signing secrets use the `release` environment on tags | `scripts/workflow-policy.test.mjs` |
+| A vulnerable dependency | `cargo audit` and `npm audit` block releases (no advisory is accepted today); actions pinned to commit hashes; Dependabot | `.github/workflows/ci.yml` |
+| A malicious new version of a dependency | A version waits seven days before a lock file may take it (Dependabot cooldown; a CI check on pull requests covers a lock file changed by hand; a security fix is listed by its advisory). Versions are exact and builds use the lock files. CI installs npm packages with `--ignore-scripts` | `scripts/dependency-age.mjs`, `scripts/workflow-policy.test.mjs` |
 
 ## Not covered
 
@@ -73,14 +76,22 @@ Use a virtual machine for these:
 
 ## Hashes and crypto
 
-Terrako doesn't encrypt anything and has no accounts or keys of its own.
+Terrako has no accounts and no keys of its own. The one thing it encrypts is the AI assistant's API key, with the operating system's keystore. The table lists every place an algorithm is used, by Terrako or for its releases, and what has to happen before anything that a quantum computer could break (RSA, elliptic curves) is replaced.
 
-| Use | Algorithm | Notes |
+| Use | Algorithm | Post-quantum: what has to happen |
 | --- | --- | --- |
-| Identifying a file for its annotations | SHA-256 | |
-| Hashes shown to the user | SHA-256, SHA-1, MD5, imphash | Only for matching other tools and threat feeds, never for a security decision |
-| Release integrity | SHA-256, Sigstore keyless signature, GitHub attestations | [VERIFY.md](VERIFY.md) |
-| FLIRT signatures | CRC-16 | Pattern matching, not integrity |
+| Signature on `SHA256SUMS` | Sigstore keyless: ECDSA P-256 certificate from Fulcio, logged in Rekor | Vulnerable. Sigstore has to issue and verify post-quantum signatures; then the release workflow and [VERIFY.md](VERIFY.md) move to them |
+| Build provenance and SBOM attestations | Sigstore, through GitHub | Vulnerable. GitHub and Sigstore have to move first |
+| Release tags | SSH Ed25519 (no maintainer key is listed yet) | Vulnerable. OpenSSH and git have to sign with a post-quantum algorithm (ML-DSA); then a new key replaces the listed one |
+| Commit signatures on `main` | The committer's signing key (RSA or elliptic curve), checked by GitHub | Vulnerable. git and GitHub have to accept post-quantum signatures |
+| Encrypting a vulnerability report to us | OpenPGP, Ed25519 / Cv25519 | Vulnerable. OpenPGP tools have to support post-quantum keys; then Altumptic publishes a new key |
+| Update check (only when you press it) and a hosted AI model (only if you set one up) | TLS 1.2 or newer, key exchange chosen by Chromium (update check) or Node.js (assistant) with the server | Depends on the server and on Electron: protected when both agree on a hybrid post-quantum key exchange. Terrako does not choose it |
+| GDB remote protocol (an outside protocol) | **None: no encryption and no authentication** | Nothing to replace. Use it on the same computer, or through an SSH tunnel; the app warns before connecting elsewhere |
+| AI API key at rest | The operating system's keystore (`safeStorage`; symmetric) | Not affected in practice; the operating system owns it |
+| Identifying a file, ledger chains, release checksums, integrity of the app archive | SHA-256 | Not affected |
+| Hashes shown to the user | SHA-256, SHA-1, MD5, imphash | Not a security use: only to match other tools and threat feeds, never for a decision |
+| FLIRT signatures | CRC-16 | Not a security use: pattern matching |
+| Windows Authenticode and Apple code signing | Not used yet (RSA when they are) | Microsoft and Apple have to accept post-quantum certificates |
 
 ## Network
 

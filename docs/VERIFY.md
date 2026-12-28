@@ -102,6 +102,27 @@ The SBOMs are plain JSON. Any CycloneDX tool can read them, for example:
 grype sbom:terrako-v<version>-npm.cdx.json   # known vulnerabilities in the listed components
 ```
 
+## 5. Check the signature on the release tag
+
+In a clone of the repository:
+
+```bash
+git -c gpg.ssh.allowedSignersFile=keys/allowed_signers tag -v vX.Y.Z
+```
+
+`Good "git" signature` means a key listed in [keys/allowed_signers](../keys/allowed_signers) signed that tag. Releases up to and including 0.12.0 have unsigned tags, and so will later ones until a maintainer key is listed in the file (exception PSB-EX-9 in [PSB.md](PSB.md)).
+
+## 6. Check that the release is locked
+
+With the GitHub CLI 2.81 or later, for releases published while release immutability was on:
+
+```bash
+gh release verify vX.Y.Z --repo Altumptic/Terrako
+gh release verify-asset vX.Y.Z Terrako-<version>-portable.exe --repo Altumptic/Terrako
+```
+
+The first says GitHub attests the release and it cannot be changed; the second that your file is one of its assets. Releases published before immutability was turned on are not locked and fail this check; use the steps above for them.
+
 ## On macOS: expected Gatekeeper behaviour
 
 While there is no Developer ID certificate, the `.app` inside the `.dmg` and `.zip` is ad-hoc signed:

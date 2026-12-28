@@ -25,4 +25,4 @@ When a second maintainer exists, their name will be recorded here and a CODEOWNE
 
 ## If the maintainer steps away
 
-The code stays Apache-2.0 under [LICENSE](LICENSE) and anyone may fork it. No further succession plan exists.
+The code stays Apache-2.0 under [LICENSE](LICENSE) and anyone may fork it. No further succession plan exists. The same answer for every Altumptic product is at <https://altumptic.com/security#continuity>.

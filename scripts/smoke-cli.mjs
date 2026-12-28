@@ -9,10 +9,11 @@
 //   3. `triage <sample> --json` returns valid JSON with toolchain, capabilities and top_functions
 //   4. `query <sample> inventory` returns valid `paranoia-query/1` JSON
 //   5. `query <sample> triage` returns valid JSON
-//   6. `mcp --root <dir>` speaks clean JSON-RPC over stdio (initialize, tools/list, tools/call triage_summary)
+//   6. `mcp --root <dir>` speaks clean JSON-RPC over stdio (initialize, tools/list, tools/call triage_summary),
+//      and tools/list, with and without the write and memory options, equals the tool table of docs/MCP.md
 //   7. `memory sync-export` + `memory sync-import` round-trip in an isolated temp PARANOIA_DATA_DIR
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -47,9 +48,9 @@ function run(cliArgs) {
   return r.stdout;
 }
 
-function checkMcp() {
+function checkMcp(options = []) {
   return new Promise((res, rej) => {
-    const child = spawn(bin, ["mcp", "--root", dirname(sample)], { env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(bin, ["mcp", "--root", dirname(sample), ...options], { env, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     const msgs = [];
@@ -99,7 +100,7 @@ function checkMcp() {
       if (!Array.isArray(call?.result?.content) || call.result.content.length === 0) {
         return rej(new Error("MCP triage_summary returned empty content"));
       }
-      res(tools.length);
+      res(tools.map((t) => t.name).sort());
     });
 
     const send = (obj) => child.stdin.write(JSON.stringify(obj) + "\n");
@@ -108,6 +109,27 @@ function checkMcp() {
     send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
     send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "triage_summary", arguments: { file: basename(sample) } } });
   });
+}
+
+/** The tool table of docs/MCP.md: every backticked name of a row's first cell, and the option it needs. */
+function documentedTools(markdown) {
+  const section = markdown.replace(/\r\n/g, "\n").split("\n## Tools\n")[1]?.split("\n## ")[0] ?? "";
+  return section
+    .split("\n")
+    .filter((line) => line.startsWith("| `"))
+    .flatMap((line) => {
+      const [, names, returns] = line.split("|");
+      const only = /Only with `(--[a-z-]+)`/.exec(returns)?.[1] ?? null;
+      return [...names.matchAll(/`([a-z_]+)`/g)].map((m) => ({ name: m[1], only }));
+    });
+}
+
+function same(when, offered, listed) {
+  const missing = offered.filter((n) => !listed.includes(n));
+  const extra = listed.filter((n) => !offered.includes(n));
+  if (missing.length || extra.length || offered.length !== listed.length) {
+    throw new Error(`docs/MCP.md and tools/list differ ${when}: not documented [${missing}], documented but not offered [${extra}]`);
+  }
 }
 
 try {
@@ -146,8 +168,15 @@ try {
   console.log("smoke-cli: query triage ok");
 
   // 6. mcp stdio JSON-RPC
-  const toolCount = await checkMcp();
-  console.log(`smoke-cli: mcp ok (${toolCount} tools, clean JSON-RPC stdout)`);
+  const plain = await checkMcp();
+  console.log(`smoke-cli: mcp ok (${plain.length} tools, clean JSON-RPC stdout)`);
+
+  // The documented tools are the offered ones (Strata AI-2).
+  const documented = documentedTools(readFileSync(new URL("../docs/MCP.md", import.meta.url), "utf8"));
+  same("by default", plain, documented.filter((t) => !t.only).map((t) => t.name));
+  const all = await checkMcp(["--allow-writes", "--memory", join(dataDir, "memory.redb")]);
+  same("with --allow-writes --memory", all, documented.map((t) => t.name));
+  console.log(`smoke-cli: docs/MCP.md lists exactly the ${all.length} tools`);
 
   // 7. memory sync-export / sync-import round-trip
   run(["memory", "sync-export", syncDir]);

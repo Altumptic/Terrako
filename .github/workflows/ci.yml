@@ -33,10 +33,10 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
       - name: Mutation tests (host binaries)
-        run: cargo test --release -p paranoia-core --test real_binaries corrupted
+        run: cargo test --locked --release -p paranoia-core --test real_binaries corrupted
         env:
           PARANOIA_FUZZ_ITERS: "500"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -108,14 +108,14 @@ jobs:
       - name: Compare
         run: |
           for seed in 1 2 3 4 5 6; do
-            PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=600 cargo test --release -p paranoia-core --lib thumb_pseudocode_matches_qemu -- --nocapture
+            PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=600 cargo test --locked --release -p paranoia-core --lib thumb_pseudocode_matches_qemu -- --nocapture
           done
           # Thumb-2 `it` blocks (about four functions in five contain one); seed 17 once caught a signedness bug in `?:`
           for seed in 1 2 3 4 5 6 17; do
-            PARANOIA_QEMU_IT=1 PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=2000 cargo test --release -p paranoia-core --lib thumb_pseudocode_matches_qemu -- --nocapture
+            PARANOIA_QEMU_IT=1 PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=2000 cargo test --locked --release -p paranoia-core --lib thumb_pseudocode_matches_qemu -- --nocapture
           done
           for seed in 1 2 3 4 5; do
-            PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=600 cargo test --release -p paranoia-core --lib aarch64_pseudocode_matches_qemu -- --nocapture
+            PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=600 cargo test --locked --release -p paranoia-core --lib aarch64_pseudocode_matches_qemu -- --nocapture
           done
         env:
           PARANOIA_QEMU: qemu-system-arm
@@ -145,10 +145,10 @@ jobs:
         run: |
           gcc --version | head -1
           for seed in 1 2 3 4 5; do
-            PARANOIA_GCC_SEED=$seed cargo test --release -p paranoia-core --lib compiled_c_pseudocode_matches -- --nocapture
+            PARANOIA_GCC_SEED=$seed cargo test --locked --release -p paranoia-core --lib compiled_c_pseudocode_matches -- --nocapture
           done
           for seed in 1 2 3; do
-            PARANOIA_GCC_SEED=$seed cargo test --release -p paranoia-core --lib compiled_switch_pseudocode_matches -- --nocapture
+            PARANOIA_GCC_SEED=$seed cargo test --locked --release -p paranoia-core --lib compiled_switch_pseudocode_matches -- --nocapture
           done
         env:
           PARANOIA_GCC_RUN: env
@@ -184,7 +184,7 @@ jobs:
       - name: Compare
         run: |
           for seed in 1 2 3; do
-            PARANOIA_GCC_SEED=$seed cargo test --release -p paranoia-core --lib compiled_c_pseudocode_matches -- --nocapture
+            PARANOIA_GCC_SEED=$seed cargo test --locked --release -p paranoia-core --lib compiled_c_pseudocode_matches -- --nocapture
           done
         env:
           PARANOIA_GCC_RUN: env
@@ -194,7 +194,7 @@ jobs:
       - name: Compare switches
         run: |
           for seed in 1 2 3; do
-            PARANOIA_GCC_SEED=$seed cargo test --release -p paranoia-core --lib compiled_switch_pseudocode_matches -- --nocapture
+            PARANOIA_GCC_SEED=$seed cargo test --locked --release -p paranoia-core --lib compiled_switch_pseudocode_matches -- --nocapture
           done
         env:
           PARANOIA_GCC_RUN: env
@@ -205,7 +205,7 @@ jobs:
       - name: Compare floating point
         run: |
           for seed in 1 2 3; do
-            PARANOIA_GCC_SEED=$seed cargo test --release -p paranoia-core --lib compiled_float_pseudocode_matches -- --nocapture
+            PARANOIA_GCC_SEED=$seed cargo test --locked --release -p paranoia-core --lib compiled_float_pseudocode_matches -- --nocapture
           done
         env:
           PARANOIA_GCC_RUN: env
@@ -230,7 +230,7 @@ jobs:
       - name: Install clang and lld
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
       - name: Compare
-        run: cargo test -p paranoia-core --test cpp_classes -- --nocapture
+        run: cargo test --locked -p paranoia-core --test cpp_classes -- --nocapture
         env:
           PARANOIA_REQUIRE_CPP: "1"
 
@@ -253,7 +253,7 @@ jobs:
           toolchain: 1.94.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build the CLI
-        run: cargo build --release -p paranoia-cli
+        run: cargo build --locked --release -p paranoia-cli
       - name: Measure
         run: node bench/toolchains.mjs --cli target/release/paranoia --out bench/results/toolchains-${{ runner.os }}.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -278,7 +278,7 @@ jobs:
       - name: Compare
         run: |
           for seed in 11 12 13 51 52 53; do
-            PARANOIA_X86_SEED=$seed cargo test --release -p paranoia-core --lib x86_pseudocode_matches -- --nocapture
+            PARANOIA_X86_SEED=$seed cargo test --locked --release -p paranoia-core --lib x86_pseudocode_matches -- --nocapture
           done
         env:
           PARANOIA_X86_RUN: env
@@ -305,7 +305,7 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - working-directory: apps/desktop
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npx tsc -b --noEmit
           npm test
           npm run wasm
@@ -329,9 +329,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the age check compares the lock files with the base branch
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
-          tool: cargo-audit
+          tool: cargo-audit@0.23.0
       - name: RustSec advisories
         run: cargo audit
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -342,9 +343,18 @@ jobs:
       - name: npm advisories
         working-directory: apps/desktop
         run: node ../../scripts/npm-audit-gate.mjs
+      # A version added to a lock file has to be seven days old (Strata DEP-2), unless
+      # scripts/dependency-age-allow.json names the security fix it brings. Dependabot waits
+      # for its cooldown; this also covers a `cargo update` or `npm install` made by hand.
+      - name: New dependency versions are a week old
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: node scripts/dependency-age.mjs --base "$BASE"
 
   # Version numbers (Cargo.toml, Cargo.lock, package.json and its lockfile) must agree, and on
-  # a tag the tag must match them and the CHANGELOG must have its section. docs/RELEASING.md.
+  # a tag the tag must match them, be signed by a maintainer, and the CHANGELOG must have its
+  # section. Nothing is built for a release until this job passes. docs/RELEASING.md.
   release-metadata:
     name: Release metadata
     runs-on: ubuntu-latest
@@ -352,10 +362,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the tag checks read history and main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: node --test scripts/release.test.mjs scripts/flatpak-manifest.test.mjs scripts/winget-manifest.test.mjs scripts/homebrew-manifest.test.mjs scripts/aur-pkgbuild.test.mjs
+      - run: node --test scripts/release.test.mjs scripts/npm-audit-gate.test.mjs scripts/dependency-age.test.mjs scripts/workflow-policy.test.mjs scripts/verify-tag.test.mjs scripts/security-docs.test.mjs scripts/flatpak-manifest.test.mjs scripts/winget-manifest.test.mjs scripts/homebrew-manifest.test.mjs scripts/aur-pkgbuild.test.mjs
       - name: Versions agree
         run: node scripts/release.mjs check
       - name: Tag matches the files and the changelog
@@ -363,14 +374,38 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: node scripts/release.mjs check --tag "$TAG"
+      # The key file is read from main: a tagged tree cannot bring its own key. checkout may
+      # leave the tag pointing straight at the commit, so the tag object is fetched again.
+      - name: The tag is signed by a maintainer key
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git fetch --no-tags --force origin "+refs/tags/$TAG:refs/tags/$TAG"
+          git fetch --no-tags origin main
+          git show "FETCH_HEAD:keys/allowed_signers" > "$RUNNER_TEMP/allowed_signers"
+          node scripts/verify-tag.mjs --tag "$TAG" --signers "$RUNNER_TEMP/allowed_signers"
+      # A final tag needs a candidate of its version that has been public long enough and has
+      # the same code, or an "Urgent:" and a "Tested instead:" line in the CHANGELOG (REL-5).
+      - name: A release candidate was public long enough
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | {tag_name, prerelease, draft, published_at}' > "$RUNNER_TEMP/releases.jsonl"
+          node scripts/release.mjs rc-gate --tag "$TAG" --releases "$RUNNER_TEMP/releases.jsonl"
 
   # The command-line tool for Linux and macOS, built natively on each platform. Linux builds
   # are static (musl), so they run on any distribution. Pure Rust, no C toolchain needed.
   cli:
     name: CLI (${{ matrix.name }})
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [engine]
+    needs: [engine, release-metadata]
     runs-on: ${{ matrix.os }}
+    # Signing secrets belong in the `release` environment (v* tags only). A manual run has none.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     strategy:
       fail-fast: true
       matrix:
@@ -424,6 +459,7 @@ jobs:
         if: matrix.name != 'macos-x64'
         with:
           node-version: 22
+          package-manager-cache: false
       # Smoke test where the binary runs natively (not the Intel build on an Apple Silicon runner).
       - name: Check
         if: matrix.name != 'macos-x64'
@@ -450,8 +486,10 @@ jobs:
   cli-windows:
     name: CLI (windows-x64)
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [engine]
+    needs: [engine, release-metadata]
     runs-on: windows-latest
+    # Signing secrets belong in the `release` environment (v* tags only). A manual run has none.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -490,6 +528,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Check
         shell: bash
         run: |
@@ -512,7 +551,10 @@ jobs:
   desktop:
     name: Desktop (${{ matrix.name }})
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [release-metadata]
     runs-on: ${{ matrix.os }}
+    # Signing secrets belong in the `release` environment (v* tags only). A manual run has none.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -542,6 +584,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Build engine
         shell: bash
         run: |
@@ -558,7 +601,7 @@ jobs:
         working-directory: apps/desktop
         shell: bash
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run wasm
           npm run build
       # Authenticode: add WINDOWS_CERTIFICATE (base64 .pfx) and WINDOWS_CERTIFICATE_PASSWORD as
@@ -654,7 +697,7 @@ jobs:
               test -f "out/Terrako-$version-portable.exe"
               if [ -n "${CSC_LINK:-}" ]; then
                 pwsh -NoProfile -Command '
-                  foreach ($f in @("out/Terrako-Setup-'"$version"'.exe", "out/Paranoia-'"$version"'-portable.exe", "'"$engine"'")) {
+                  foreach ($f in @("out/Terrako-Setup-'"$version"'.exe", "out/Terrako-'"$version"'-portable.exe", "'"$engine"'")) {
                     $sig = Get-AuthenticodeSignature $f
                     if ($sig.Status -ne "Valid") { throw "$f Authenticode status: $($sig.Status)" }
                     Write-Host "Authenticode OK: $f"
@@ -764,13 +807,61 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The two SBOMs, made with read rights only: the job that signs installs no packages.
+  # One lists the Rust crates of Cargo.lock, one the npm packages of the lock file, development
+  # dependencies included on purpose: Electron and the UI libraries are devDependencies that end
+  # up inside the app.
+  sbom:
+    name: SBOM
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [release-metadata]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: File names
+        shell: bash
+        run: |
+          mkdir sbom
+          # A branch name can hold a slash (workflow_dispatch from feature/x); a tag never does.
+          echo "SBOM_NAME=terrako-${GITHUB_REF_NAME//\//-}" >> "$GITHUB_ENV"
+      - name: SBOM — Rust crates (CycloneDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: Cargo.lock
+          format: cyclonedx-json
+          output-file: sbom/${{ env.SBOM_NAME }}-rust.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      # Only the installed dependency tree is needed for `npm sbom`, not Electron's binaries.
+      - name: Install npm dependencies for the SBOM
+        working-directory: apps/desktop
+        run: npm ci --ignore-scripts
+      - name: SBOM — npm packages (CycloneDX)
+        shell: bash
+        working-directory: apps/desktop
+        run: npm sbom --sbom-format cyclonedx --sbom-type application > "../../sbom/$SBOM_NAME-npm.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/*.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+
   # One publish job for every platform: collect the smoke-tested packages, checksum all of them,
   # sign the checksums with Sigstore, attest provenance and both SBOMs, and create the release.
+  # It alone can write or sign, so it installs no packages and restores no cache (Strata REL-9).
   publish:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [engine, thumb-qemu, x86-native, gcc-native, gcc-cross, cpp-classes, frontend, audit, release-metadata, cli, cli-windows, desktop]
+    needs: [engine, thumb-qemu, x86-native, gcc-native, gcc-cross, cpp-classes, frontend, audit, release-metadata, cli, cli-windows, desktop, sbom]
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write # upload release assets
       id-token: write # Sigstore keyless signing and attestations (OIDC, no stored keys)
@@ -782,6 +873,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Collect desktop packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -794,6 +886,11 @@ jobs:
           pattern: cli-*
           path: release
           merge-multiple: true
+      - name: Collect the SBOMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: release
       - name: List release files
         run: ls -l release
       # The notes are the CHANGELOG section plus the download table and verification steps.
@@ -815,25 +912,6 @@ jobs:
           actual=$(wc -l < SHA256SUMS)
           echo "packages: $expected, checksums: $actual"
           test "$expected" -eq "$actual"
-      # Two SBOMs: Rust crates from Cargo.lock, and npm packages from the lockfile. The npm
-      # one includes development dependencies on purpose: Electron and the UI libraries are
-      # devDependencies that end up inside the app.
-      - name: SBOM — Rust crates (CycloneDX)
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          file: Cargo.lock
-          format: cyclonedx-json
-          output-file: release/terrako-${{ github.ref_name }}-rust.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
-      # Only the installed dependency tree is needed for `npm sbom`, not Electron's binaries.
-      - name: Install npm dependencies for the SBOM
-        working-directory: apps/desktop
-        run: npm ci --ignore-scripts
-      - name: SBOM — npm packages (CycloneDX)
-        shell: bash
-        working-directory: apps/desktop
-        run: npm sbom --sbom-format cyclonedx --sbom-type application > "../../release/terrako-${{ github.ref_name }}-npm.cdx.json"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.3
@@ -874,14 +952,13 @@ jobs:
             release/*.dmg
             release/*.zip
           sbom-path: release/terrako-${{ github.ref_name }}-npm.cdx.json
-      # A tag with a suffix (v0.10.0-rc.1) is a release candidate: marked pre-release and never
-      # "latest", so the in-app update check and the Releases page keep pointing at the last release.
+      # Draft first, publish after every file is on it: an immutable release takes no more files,
+      # and this action publishes a pre-release before it uploads (Strata REL-8).
       - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           name: Terrako ${{ github.ref_name }}
           body_path: ${{ runner.temp }}/NOTES.md
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ !contains(github.ref_name, '-') }}
+          draft: true
           files: |
             release/*.exe
             release/*.tar.gz
@@ -892,6 +969,44 @@ jobs:
             release/SHA256SUMS
             release/SHA256SUMS.sigstore.json
             release/terrako-*.cdx.json
+      # A tag with a suffix (v0.10.0-rc.1) is a release candidate: marked pre-release and never
+      # "latest", so the in-app update check and the Releases page keep pointing at the last release.
+      - name: Publish the draft once every file is on it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd release && stat -c '%n %s' -- *.exe *.tar.gz *.AppImage *.deb *.dmg *.zip SHA256SUMS SHA256SUMS.sigstore.json terrako-*.cdx.json) \
+            | LC_ALL=C sort > "$RUNNER_TEMP/expected-assets.txt"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"' \
+            | LC_ALL=C sort > "$RUNNER_TEMP/uploaded-assets.txt"
+          diff "$RUNNER_TEMP/expected-assets.txt" "$RUNNER_TEMP/uploaded-assets.txt"
+          case "$TAG" in
+            *-*) gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false ;;
+            *) gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest ;;
+          esac
+      # Until release immutability is turned on in the repository settings there is no lock to
+      # check, and the step says so. With it on, a release that does not verify fails the run.
+      - name: The published release is locked and holds these files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .immutable)" != "true" ]; then
+            echo "::warning::release $TAG is not immutable: turn on release immutability in the repository settings (Strata REL-8)"
+            exit 0
+          fi
+          # The release attestation can take a moment to appear.
+          for attempt in 1 2 3 4 5 6; do
+            gh release verify "$TAG" --repo "$GITHUB_REPOSITORY" && break
+            if [ "$attempt" = 6 ]; then exit 1; fi
+            sleep 10
+          done
+          while read -r name _; do
+            gh release verify-asset "$TAG" "release/$name" --repo "$GITHUB_REPOSITORY"
+          done < "$RUNNER_TEMP/expected-assets.txt"
       - name: Generate package-manager manifests (final releases only)
         if: ${{ !contains(github.ref_name, '-') }}
         env:

@@ -1,98 +1,78 @@
 // CI gate for `npm audit`: any known advisory fails the build, except the ones listed in
-// ACCEPTED below. Each accepted advisory carries a reason and an expiry date (PSB §12:
-// an exception without an expiry date is a violation); once a date passes the advisory
-// fails the build again, which forces a review. Keep docs/PSB.md in sync with this list.
+// ACCEPTED below. Each accepted advisory carries a reason, the day it was accepted and an
+// expiry date at most 90 days later (an exception without an expiry date is a violation);
+// once a date passes the advisory fails the build again, which forces a review. Keep
+// docs/PSB.md in sync with this list (scripts/npm-audit-gate.test.mjs checks it).
 //
 //   cd apps/desktop && node ../../scripts/npm-audit-gate.mjs
 
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-/** advisory id -> { pkg, reason, until } */
-const ACCEPTED = {
-  "GHSA-g3hv-75wg-m249": {
-    pkg: "minimatch",
-    until: "2027-01-31",
-    reason:
-      "minimatch < 11.0.1 (DoS through glob amplification) is used only by electron-builder's packaging tools " +
-      "(@electron/asar, @electron/universal, dir-compare, filelist) with fixed glob patterns from our own " +
-      "package.json. The app has no runtime dependencies and app.asar contains no node_modules (PSB-EX-4). " +
-      "Re-checked 2026-12-12: minimatch 11.0.12 is published, but it is a major version the packaging tools do not accept.",
-  },
-};
+/**
+ * advisory id -> { pkg, reason, since: "YYYY-MM-DD", until: "YYYY-MM-DD" }
+ *
+ * Empty since 2026-12-28. The four exceptions that were here (PSB-EX-4, 7, 8 and 10: minimatch,
+ * glob and plist in electron-builder's packaging tools) no longer match anything: the advisory
+ * database now lists each of them for other versions than the ones in our lockfile.
+ */
+export const ACCEPTED = {};
 
-// minimatch.escape() output (a second advisory in the package PSB-EX-4 covers): the packaging tools do not call escape().
-for (const id of ["GHSA-c859-jr93-m5j4"]) {
-  ACCEPTED[id] = {
-    pkg: "minimatch",
-    until: "2027-01-31",
-    reason:
-      "minimatch.escape() returns text that matches more or less than its input. The packaging tools that use " +
-      "minimatch (@electron/asar, @electron/universal, dir-compare, filelist) do not call escape(); they match fixed " +
-      "glob patterns from our own package.json (PSB-EX-4). The app has no runtime dependencies.",
-  };
-}
-
-// glob 7.2.3 (used by @electron/asar and, through rimraf, by electron-winstaller): an absolute `ignore` pattern is bypassed when
-// the root path contains braces. The fix is glob 14, a major version those tools do not accept.
-ACCEPTED["GHSA-c6wh-w8c3-cv3g"] = {
-  pkg: "glob",
-  until: "2027-01-31",
-  reason:
-    "glob <= 14.0.5 skips an absolute `ignore` pattern when the root or cwd path contains braces. The copy in the " +
-    "lockfile is 7.2.3, used at build time by @electron/asar and rimraf (electron-winstaller) with fixed patterns from " +
-    "our own configuration; the fixed glob 14 is a major version they do not accept. The app has no runtime " +
-    "dependencies and app.asar contains no node_modules (PSB-EX-8).",
-};
-
-// plist 3.1.0 (used by @electron/osx-sign, @electron/universal and app-builder-lib): the binary property-list parser recurses
-// without a limit. The fix is plist 5.0.1, a major version the packaging tools do not accept.
-ACCEPTED["GHSA-rwwr-mcmf-whxp"] = {
-  pkg: "plist",
-  until: "2027-01-31",
-  reason:
-    "plist < 5.0.1 recurses without a limit in its binary property-list parser. The copy in the lockfile is 3.1.0, used " +
-    "at build time by electron-builder's macOS signing and packaging tools on property lists from our own configuration " +
-    "and from the Electron distribution; the fixed 5.x is a major version they do not accept. The app has no runtime " +
-    "dependencies and app.asar contains no node_modules (PSB-EX-10).",
-};
-
-const today = new Date().toISOString().slice(0, 10);
-const r = spawnSync("npm", ["audit", "--json"], { encoding: "utf8", shell: process.platform === "win32", maxBuffer: 64 * 1024 * 1024 });
-let report;
-try {
-  report = JSON.parse(r.stdout);
-} catch {
-  console.error("npm audit did not return JSON:\n" + (r.stdout || "") + (r.stderr || ""));
-  process.exit(2);
-}
-if (report.error) {
-  console.error("npm audit failed: " + (report.error.summary ?? JSON.stringify(report.error)));
-  process.exit(2);
-}
-
-/** Every advisory in the report, once, with the packages it hits. */
-const advisories = new Map();
-for (const [name, v] of Object.entries(report.vulnerabilities ?? {})) {
-  for (const via of v.via ?? []) {
-    if (typeof via !== "object") continue; // a pointer to another vulnerable package
-    const id = (via.url ?? "").split("/").pop() || via.source;
-    const a = advisories.get(id) ?? { id, title: via.title, severity: via.severity, url: via.url, packages: new Set() };
-    a.packages.add(name);
-    advisories.set(id, a);
+/** Every advisory in an `npm audit --json` report, once, with the packages it hits. */
+export function advisoriesOf(report) {
+  const advisories = new Map();
+  for (const [name, v] of Object.entries(report.vulnerabilities ?? {})) {
+    for (const via of v.via ?? []) {
+      if (typeof via !== "object") continue; // a pointer to another vulnerable package
+      const id = (via.url ?? "").split("/").pop() || String(via.source);
+      const a = advisories.get(id) ?? { id, title: via.title, severity: via.severity, url: via.url, packages: new Set() };
+      a.packages.add(name);
+      advisories.set(id, a);
+    }
   }
+  return [...advisories.values()];
 }
 
-let failed = 0;
-for (const a of advisories.values()) {
-  const ok = ACCEPTED[a.id];
-  const pkgs = [...a.packages].join(", ");
-  if (ok && today <= ok.until) {
-    console.log(`accepted until ${ok.until}: ${a.id} (${a.severity}) ${a.title} — ${pkgs}\n  ${ok.reason}`);
-  } else {
-    failed++;
-    console.error(`${ok ? `EXPIRED ${ok.until}` : "FAIL"}: ${a.id} (${a.severity}) ${a.title} — ${pkgs}\n  ${a.url}`);
+/** Splits the report into accepted and blocking advisories; `stale` are entries nothing matches any more. */
+export function evaluate(report, accepted, today) {
+  const accept = [];
+  const block = [];
+  const seen = new Set();
+  for (const a of advisoriesOf(report)) {
+    seen.add(a.id);
+    const entry = Object.hasOwn(accepted, a.id) ? accepted[a.id] : null;
+    if (entry && today <= entry.until) accept.push({ ...a, entry });
+    else block.push({ ...a, entry });
   }
+  return { accept, block, stale: Object.keys(accepted).filter((id) => !seen.has(id)) };
 }
-const total = report.metadata?.vulnerabilities?.total ?? 0;
-console.log(`\n${advisories.size} advisories (${total} affected packages): ${advisories.size - failed} accepted, ${failed} blocking`);
-process.exit(failed ? 1 : 0);
+
+function main() {
+  const today = new Date().toISOString().slice(0, 10);
+  const r = spawnSync("npm", ["audit", "--json"], { encoding: "utf8", shell: process.platform === "win32", maxBuffer: 64 * 1024 * 1024 });
+  let report;
+  try {
+    report = JSON.parse(r.stdout);
+  } catch {
+    console.error("npm audit did not return JSON:\n" + (r.stdout || "") + (r.stderr || ""));
+    process.exit(2);
+  }
+  if (report.error) {
+    console.error("npm audit failed: " + (report.error.summary ?? JSON.stringify(report.error)));
+    process.exit(2);
+  }
+
+  const { accept, block, stale } = evaluate(report, ACCEPTED, today);
+  for (const a of accept) {
+    console.log(`accepted until ${a.entry.until}: ${a.id} (${a.severity}) ${a.title} — ${[...a.packages].join(", ")}\n  ${a.entry.reason}`);
+  }
+  for (const a of block) {
+    console.error(`${a.entry ? `EXPIRED ${a.entry.until}` : "FAIL"}: ${a.id} (${a.severity}) ${a.title} — ${[...a.packages].join(", ")}\n  ${a.url}`);
+  }
+  for (const id of stale) console.warn(`::warning::accepted advisory ${id} is no longer reported: remove it from scripts/npm-audit-gate.mjs and docs/PSB.md`);
+  const total = report.metadata?.vulnerabilities?.total ?? 0;
+  console.log(`\n${accept.length + block.length} advisories (${total} affected packages): ${accept.length} accepted, ${block.length} blocking`);
+  process.exit(block.length ? 1 : 0);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

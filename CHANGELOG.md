@@ -26,6 +26,32 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - When the app cannot open its workspace (another program holds it, or a newer Terrako wrote it), it now says that names and comments are not being saved. Before, saving seemed to work and the work was lost on closing.
 - `paranoia mcp --workspace` no longer overwrites names and comments that the app saved after the agent opened the file.
 - An edit that is refused (a bad prototype, bad hex in a patch, a function where there is no code) no longer adds an empty undo step or throws away what you could redo. Making a function where there is no code no longer leaves the address marked as one.
+
+### Changed
+- New tests show that instructions hidden in a sample change nothing through the MCP server or the assistant, and
+  that the MCP documentation lists exactly the tools the server offers (it now names all five write tools).
+- Every label on the README is a link to its proof, the README says what Terrako will not do, and a release fails
+  when the README or the site still speaks of an older version.
+- The security design lists every cryptographic algorithm Terrako and its releases depend on, and what has to happen
+  before each one that a quantum computer could break is replaced.
+- 2026-12-28: SECURITY.md promises an acknowledgement within 72 hours, and a warning within 24 hours when a flaw
+  is already being exploited. It now says what the published end dates mean: a flaw in a listed version is fixed in
+  the newest release. No date moved. Each security line of 0.12.0 now has an identifier, says who is affected and
+  names the version that fixes it; five of them concern code that no release before 0.12.0 had.
+- The dependency audit accepts no advisory any more. The four exceptions that ran until 31 January 2027 (in
+  `minimatch`, `glob` and `plist`, used only by the packaging tools) are closed: the advisory database now lists
+  them for other versions than the ones we build with.
+- A newly published version of a dependency now waits seven days before a release can use it, unless it brings a
+  security fix. The build runs no install scripts of npm packages.
+- The release workflow can now refuse a tag that a maintainer did not sign. It starts to do so once the
+  maintainer's key is added to `keys/allowed_signers`; until then release tags stay unsigned.
+- The job that signs a release installs no packages any more: the lists of components (SBOMs) are made in a
+  separate job that cannot write or sign.
+- A final release now needs a release candidate that was public first (14 days for a major, 7 for a minor, 1 for a
+  patch release) with the same code; an urgent fix may skip it only by saying why and what was tested instead.
+
+### Fixed
+- The site and `CITATION.cff` still described 0.11.0.
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
 - Debugger breakpoints no longer corrupt the debugged program: a breakpoint on the entry point, "run to" an address that has a breakpoint (or a second "run to" after stopping on the way), and on Linux a step from a breakpoint set on the current line.
 - Breakpoints set or cleared while the program is running now take effect: on Linux they did not, and on Windows programs loaded at their preferred address they were not planted.
@@ -46,15 +72,18 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 **Update to this release: it has the security fixes below, which 0.11.0 does not have.**
 
 ### Security
-- The build tools use minimatch 11 (two advisories of moderate severity; it runs on the build machine only).
-- The build tools use node-tar 8.1.12 instead of 7.5.24, which removes the 22 node-tar advisories (symlink escapes, PAX header injection, memory exhaustion on crafted archives) that the dependency audit had accepted until 31 January 2027 (PSB-EX-7). tar runs only on the build machine; the app itself has no runtime dependencies.
-- Six defects in the handling of malformed or hostile input, found by coverage-guided fuzzing and fixed, each with a regression test ([docs/FUZZING.md](docs/FUZZING.md)): an engine abort (stack overflow) in the C·SSA view of a long instruction chain; a panic on a `.pat` file with non-ASCII bytes; a panic on C declarations with a no-break space; minutes of work on a Thumb image with a long run of zeros (SSA view: 158 s, now 0.16 s), on corrupt ELF files with very large functions (pseudocode: 200 s, now 3 s) and on a universal Mach-O header with a corrupt architecture count (refused at once).
-
-- The commands the "Connect an agent" dialog offers to copy are quoted for the shell they are pasted into. They contain the path of the opened file, and a sample with a name such as `a$(calc).exe` could run a command when the text was pasted.
-- A crafted ELF file with a data section at the end of the address space made the search for C++ classes use all memory; a crafted PE file with very many classes took minutes to open.
-- Sending a report about the whole file to a hosted model asks on its own and says what the report holds. Before, the question spoke of one function, and an earlier yes for a function covered it.
-- The compiler version read from a file is quoted in `triage_summary`, `paranoia triage` and the assistant's report, so string redaction covers it and an agent sees that it is text from the file.
-- An agent set up from the app writes its own ledger, `agent-ledger.jsonl`. It shared the assistant's, which broke the hash chain and put answer text into a file that is said to hold none. Two programs that write to one ledger now keep one chain.
+- **GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4** (Medium). Affected: 0.11.0 and earlier, on the build machine only; no released file holds the package. Fixed: 0.12.0. The build tools use minimatch 11.
+- **TERRAKO-2026-01** (Medium). Affected: 0.11.0 and earlier. Fixed: 0.12.0. A long instruction chain aborted the engine (stack overflow) in the C·SSA view. Found by coverage-guided fuzzing, like the five below, each with a regression test ([docs/FUZZING.md](docs/FUZZING.md)).
+- **TERRAKO-2026-02** (Low). Affected: 0.11.0 and earlier. Fixed: 0.12.0. A `.pat` file with non-ASCII bytes made the signature loader panic.
+- **TERRAKO-2026-03** (Low). Affected: 0.11.0 and earlier. Fixed: 0.12.0. C declarations with a no-break space made the type parser panic.
+- **TERRAKO-2026-04** (Low). Affected: 0.11.0 and earlier. Fixed: 0.12.0. A Thumb image with a long run of zeros took minutes in the SSA view (158 s, now 0.16 s).
+- **TERRAKO-2026-05** (Low). Affected: 0.11.0 and earlier. Fixed: 0.12.0. A corrupt ELF file with very large functions took minutes to decompile (200 s, now 3 s).
+- **TERRAKO-2026-06** (Low). Affected: 0.11.0 and earlier. Fixed: 0.12.0. A universal Mach-O header with a corrupt architecture count stalled the load; it is now refused at once.
+- **TERRAKO-2026-07** (High). Affected: none released (found before this release). Fixed: 0.12.0. The commands the "Connect an agent" dialog offers to copy are quoted for the shell they are pasted into. They contain the path of the opened file, and a sample with a name such as `a$(calc).exe` could run a command when the text was pasted.
+- **TERRAKO-2026-08** (Medium). Affected: none released (found before this release). Fixed: 0.12.0. A crafted ELF file with a data section at the end of the address space made the search for C++ classes use all memory; a crafted PE file with very many classes took minutes to open.
+- **TERRAKO-2026-09** (Medium). Affected: none released (found before this release). Fixed: 0.12.0. Sending a report about the whole file to a hosted model asks on its own and says what the report holds. Before, the question spoke of one function, and an earlier yes for a function covered it.
+- **TERRAKO-2026-10** (Low). Affected: none released (found before this release). Fixed: 0.12.0. The compiler version read from a file is quoted in `triage_summary`, `paranoia triage` and the assistant's report, so string redaction covers it and an agent sees that it is text from the file.
+- **TERRAKO-2026-11** (Low). Affected: none released (found before this release). Fixed: 0.12.0. An agent set up from the app writes its own ledger, `agent-ledger.jsonl`. It shared the assistant's, which broke the hash chain and put answer text into a file that is said to hold none. Two programs that write to one ledger now keep one chain.
 
 ### Added
 - Pseudocode for ARM32, RISC-V (32 and 64 bits), MIPS and PowerPC (32 and 64 bits, both byte orders); before, these had disassembly and graphs only. ARM, Thumb-2 and AArch64 conditional instructions are values now, not text. Random C functions compiled by gcc for x86-64 and eight other targets are run and compared with their pseudocode: of 810 000 compiled functions none differ and 12 376 (1.5 %) could not be compared ([docs/VERIFICATION.md](docs/VERIFICATION.md#compiler-output-gcc)). Scalar floating point is lifted on AArch64, ARM32 and Thumb-2 (VFP), RISC-V (F and D), MIPS (COP1) and PowerPC: arithmetic, `sqrt`, loads and stores, conversions, compares and the branches on them, `double`/`float` parameters, return values and call arguments and results. It is covered by unit tests and compared with QEMU on random gcc-compiled `float`/`double` functions for ARM, Thumb-2, RISC-V 64, MIPS and PowerPC (no value differs; some functions cannot be compared, see VERIFICATION.md); an ordered compare is read as C reads it (NaN is not told apart).
@@ -78,6 +107,9 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - Generators for WinGet, Homebrew and AUR manifests from a release's `SHA256SUMS`. Nothing has been submitted to those package managers yet.
 
 ### Changed
+- The build tools use node-tar 8.1.12 instead of 7.5.24, which removes the 22 node-tar advisories (symlink escapes, PAX
+  header injection, memory exhaustion on crafted archives) that the dependency audit had accepted until 31 January 2027
+  (PSB-EX-7). tar runs only on the build machine; the app itself has no runtime dependencies.
 - 2026-12-28: Terrako stays supported. The notice of 27 December, that support would end on 31 December 2026, is
   withdrawn, and the supported-versions table in SECURITY.md has its earlier dates back. If support ever ends, it will
   be announced at least 90 days ahead.
