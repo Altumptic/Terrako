@@ -86,6 +86,7 @@ pub use loader::detect;
 pub use model::*;
 pub use nav::{CallGraph, CallNode, InsnPatch, NameEntry};
 pub use pdbsym::PdbReport;
+pub use pseudo_types::is_generated_var;
 pub use pseudo::{PseudoLine, Pseudocode};
 pub use rtti::{CppClass, VTable};
 pub use tools::{parse_pattern, Callee, Hit, SearchKind};

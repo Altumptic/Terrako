@@ -338,7 +338,7 @@ fn to_for(lines: &mut Vec<PseudoLine>, w: usize) {
 }
 
 /// Whether `name` is a variable the pseudocode generates (`a1`, `v12`, `var_8`, `arg_C`).
-pub(crate) fn is_generated_var(name: &str) -> bool {
+pub fn is_generated_var(name: &str) -> bool {
     let tail = |p: &str, hex: bool| {
         name.strip_prefix(p)
             .is_some_and(|d| !d.is_empty() && d.chars().all(|c| if hex { c.is_ascii_hexdigit() } else { c.is_ascii_digit() }))

@@ -64,7 +64,7 @@ The model behind the agent is the agent's business: any model your client suppor
 - `--redact-ips`: also replace constants that look like IP addresses with `<ip#N>` (see below).
 - `--ledger FILE`: write every answer to `FILE` before sending it. If that fails, the answer isn't sent.
 - `--memory [FILE]`: offer `recognize_functions`, which looks the open file up in the function knowledge base ([FUNCTION-MEMORY.md](FUNCTION-MEMORY.md)). Without a path it uses the app's own `memory.redb`. With `--allow-writes` the tool can also apply the names it finds and the local type declarations their variables need.
-- `--workspace [FILE]`: share names with the desktop app. Names, comments and types are loaded from the app's workspace when a file is opened, and with `--allow-writes` each change is saved back. Without a path it uses the app's own workspace (`%APPDATA%\Paranoia\workspace.redb` on Windows, `~/.config/Paranoia/` on Linux, `~/Library/Application Support/Paranoia/` on macOS). The app locks the workspace while it's open, so close it first.
+- `--workspace [FILE]`: share names with the desktop app. Names, comments and types are loaded from the app's workspace when a file is opened, and with `--allow-writes` each change is saved back. Without a path it uses the app's own workspace (`%APPDATA%\Paranoia\workspace.redb` on Windows, `~/.config/Paranoia/` on Linux, `~/Library/Application Support/Paranoia/` on macOS). The app locks the workspace while it's open, so close it first. Each change reads the saved record again before writing it, so names and comments the app saved while the agent had the file open are kept; a record that cannot be read is left as it is and the change is refused.
 
 For a confidential sample and a hosted model:
 
@@ -96,7 +96,7 @@ Every tool takes an optional `binary`, the id `open_binary` returned (default: t
 | `compare_binaries` | Matches the functions of two open binaries: shared code, changed functions (least similar first), functions in only one of them |
 | `recognize_functions` | Only with `--memory`: functions the knowledge base knows from other files, with the remembered name, the local type declarations their typed variables need, and how similar the code is |
 | `export_idc` | The session's names and comments as an IDC script |
-| `rename`, `set_comment`, `rename_variable`, `set_prototype`, `set_var_type` | Only with `--allow-writes` |
+| `rename`, `set_comment`, `rename_variable`, `set_prototype`, `set_var_type` | Only with `--allow-writes`. Names are at most 512 characters, comments 4096, types and prototypes 1024 (prototypes 512); control characters (line breaks are allowed in comments only), direction overrides and invisible characters are refused |
 
 Results are plain text and capped at 60 000 characters. Long lists say how many items there are and which `offset` to use for the next page.
 

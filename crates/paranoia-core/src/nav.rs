@@ -268,6 +268,12 @@ impl Binary {
         self.redo_stack.clear();
     }
 
+    /// Takes on annotations saved elsewhere, such as by another program sharing the workspace.
+    /// Returns whether analysis re-ran; nothing happens when they are the ones already here.
+    pub fn replace_annotations(&mut self, a: Annotations) -> bool {
+        a != self.annotations && self.restore(a)
+    }
+
     /// Returns `Some(reanalyzed)` when there was something to undo.
     pub fn undo(&mut self) -> Option<bool> {
         let prev = self.undo_stack.pop()?;
