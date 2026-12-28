@@ -1,10 +1,3 @@
-> [!WARNING]
-> **Support for Terrako ends on 31 December 2026.** After that day there are no new versions and no
-> security fixes. The code stays under the [Apache License 2.0](LICENSE). [What ends and why](https://altumptic.com/2027#tools).
->
-> **If you use it:** Terrako reads untrusted programs and will get no more fixes. Open hostile files only
-> inside an isolated virtual machine, or use a maintained tool.
-
 <div align="center">
 
 <picture>
