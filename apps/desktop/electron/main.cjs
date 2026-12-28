@@ -13,6 +13,8 @@ const ai = require("./ai.cjs");
 const dialogs = require("./dialogs.cjs");
 const policy = require("./policy.cjs");
 const update = require("./update.cjs");
+const osv = require("./osv.cjs");
+const externalTools = require("./externalTools.cjs");
 
 const isDev = !app.isPackaged && process.env.PARANOIA_DEV_URL;
 const ROOT = path.resolve(__dirname, "..");
@@ -674,6 +676,12 @@ handle("app:info", () => ({ version: app.getVersion(), engine: engineExe(), elec
 // "Check now" in Help → Check for updates. One GET to the public release list; nothing is sent
 // but the request itself, nothing is downloaded or installed (electron/update.cjs).
 handle("update:check", () => update.check((url, init) => net.fetch(url, init), app.getVersion()));
+
+// On-demand OSV CVE lookup: runs only when the user clicks "Check CVEs", sending only library names/versions.
+handle("osv:check", (_e, libs) => osv.checkCves((url, init) => net.fetch(url, init), libs));
+
+// Read-only probe for optional external tools (git, jadx, ilspycmd, diec, frida, sandbox).
+handle("tools:external", () => externalTools.detectExternalTools());
 
 // Drag & drop: the preload resolves a dropped File to its path (only real files have one).
 ipcMain.on("path:allow", (e, p) => {

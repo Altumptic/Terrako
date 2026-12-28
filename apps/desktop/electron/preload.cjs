@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld("paranoia", {
   svdDialog: () => ipcRenderer.invoke("dialog:svd"),
   info: () => ipcRenderer.invoke("app:info"),
   checkForUpdates: () => ipcRenderer.invoke("update:check"),
+  checkCves: (libs) => ipcRenderer.invoke("osv:check", libs),
+  externalTools: () => ipcRenderer.invoke("tools:external"),
   // Known before the first paint, so the title bar can reserve room for the traffic lights.
   platform: process.platform,
   saveDialog: (name, filters) => ipcRenderer.invoke("dialog:save", name, filters),
