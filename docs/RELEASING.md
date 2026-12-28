@@ -36,13 +36,24 @@ Everything below is checked by `node scripts/release.mjs check` (CI runs it on e
 2. **Write the CHANGELOG.** Entries go under `## Unreleased` while you work, under *Added / Changed / Deprecated / Removed / Fixed / Security*. Say what the user sees, not what the code did. Put measured claims next to their measurement.
 3. **Bump.** `node scripts/release.mjs bump 0.10.0` sets the version in `Cargo.toml`, `Cargo.lock`, `apps/desktop/package.json` and its lockfile, and turns `Unreleased` into `## 0.10.0 — <today>`. Review `git diff`, run `cargo test --workspace` and `npm test` in `apps/desktop`, commit as `Release 0.10.0`, and push to `main`.
 4. **Check the release builds.** Run the *CI* workflow by hand on `main` (Actions → CI → Run workflow). It builds every CLI and desktop package, runs the launch and packaging smoke tests, and stops before publishing.
-5. **Release candidate.** Set the version (`node scripts/release.mjs bump 0.10.0-rc.1`), merge, then tag the commit `v0.10.0-rc.1` and push the tag. The publish job builds, checksums, signs and attests the files and creates a **pre-release** with notes generated from the CHANGELOG. Install it on each platform you can. A minor release gets at least one candidate; a patch release may skip it when the fix is small and covered by a test.
+5. **Release candidate.** Set the version (`node scripts/release.mjs bump 0.10.0-rc.1`), merge, then sign a tag on the commit (`git tag -s v0.10.0-rc.1 -m v0.10.0-rc.1`, see *Signed tags* below) and push the tag. The publish job builds, checksums, signs and attests the files and creates a **pre-release** with notes generated from the CHANGELOG. Install it on each platform you can. A minor release gets at least one candidate; a patch release may skip it when the fix is small and covered by a test.
 6. **Fix and repeat** (`-rc.2`) if the candidate has problems. Fixes go to `main` first; the candidate tag is moved only by creating the next one.
-7. **Release.** When the candidate holds up, set the version to `0.10.0` (`bump 0.10.0`, a change of version and CHANGELOG date only), merge, tag `v0.10.0` and push the tag. Same workflow, same checks; the release is marked latest.
+7. **Release.** When the candidate holds up, set the version to `0.10.0` (`bump 0.10.0`, a change of version and CHANGELOG date only), merge, sign the tag (`git tag -s v0.10.0 -m v0.10.0`) and push it. Same workflow, same checks; the release is marked latest.
 8. **Package managers.** For a final release, CI generates a `packaging-bundle-vX.Y.Z` artifact containing Flatpak, WinGet, Homebrew (Formula + Cask) and AUR (`paranoia-bin`, `paranoia-cli-bin`) manifests from the verified `SHA256SUMS`. You can also reproduce it locally with `node scripts/packaging-manifests.mjs --tag vX.Y.Z --sums SHA256SUMS --date YYYY-MM-DD --out build/packaging` (see `packaging/{flatpak,winget,homebrew,aur}/README.md` and [VALIDATION-MATRIX.md](VALIDATION-MATRIX.md)).
 9. **Afterwards.** Download the release once and run the verification steps from the notes ([VERIFY.md](VERIFY.md)); update the *Unreleased* section so new work has a place; mention the release wherever it is announced.
 
 If a published release turns out to be broken: do not delete or retag it. Mark it in the CHANGELOG and on its page ("Superseded by 0.10.1: …"), fix on `main`, and release the next patch.
+
+## Signed tags
+
+A release tag is signed with an SSH key listed in [keys/allowed_signers](../keys/allowed_signers). Set it up once:
+
+```bash
+git config gpg.format ssh
+git config user.signingkey ~/.ssh/terrako_release.pub
+```
+
+Add the public key to `keys/allowed_signers` on `main` (the line format is in the file) and to GitHub as a *signing* key. The *Release metadata* job reads the file from `main` and refuses a tag that is unsigned, lightweight, signed by another key, named differently from the object that was signed, or not on the commit being built (`scripts/verify-tag.mjs`). While the file lists no key the job only warns (PSB-EX-9); after 30 April 2027 it fails.
 
 ## Renaming
 

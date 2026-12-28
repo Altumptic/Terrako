@@ -56,6 +56,7 @@ flowchart LR
 | Strings in a sample try to instruct the agent | The server tells the client that file content is data; write tools are off by default; `--redact-strings` keeps strings from the model. Whether a model obeys injected text is outside our control | `handshake_and_tool_list`, `redaction_and_ledger` in `mcp.rs` |
 | A crafted file crashes the MCP server | Each tool call is guarded and returns an error instead; output is capped at 60 000 characters | `mcp.rs` |
 | A tampered download | Each release has `SHA256SUMS`, a Sigstore signature, build provenance attestations and an SBOM | [VERIFY.md](VERIFY.md) |
+| A release built from a tag someone else made | The release workflow checks the tag's signature against `keys/allowed_signers` as `main` has it, before anything is built. No key is listed yet, so this does not protect anything until one is (PSB-EX-9) | `scripts/verify-tag.mjs` |
 | A vulnerable dependency | `cargo audit` and `npm audit` block releases (no advisory is accepted today); actions pinned to commit hashes; Dependabot | `.github/workflows/ci.yml` |
 | A malicious new version of a dependency | A version waits seven days before a lock file may take it (Dependabot cooldown; a CI check on pull requests covers a lock file changed by hand; a security fix is listed by its advisory). Versions are exact and builds use the lock files. CI installs npm packages with `--ignore-scripts` | `scripts/dependency-age.mjs`, `scripts/workflow-policy.test.mjs` |
 

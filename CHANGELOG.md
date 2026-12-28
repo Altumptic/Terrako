@@ -10,6 +10,8 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
   them for other versions than the ones we build with.
 - A newly published version of a dependency now waits seven days before a release can use it, unless it brings a
   security fix. The build runs no install scripts of npm packages.
+- The release workflow can now refuse a tag that a maintainer did not sign. It starts to do so once the
+  maintainer's key is added to `keys/allowed_signers`; until then release tags stay unsigned.
 
 ### Fixed
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.

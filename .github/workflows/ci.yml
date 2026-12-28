@@ -353,7 +353,8 @@ jobs:
         run: node scripts/dependency-age.mjs --base "$BASE"
 
   # Version numbers (Cargo.toml, Cargo.lock, package.json and its lockfile) must agree, and on
-  # a tag the tag must match them and the CHANGELOG must have its section. docs/RELEASING.md.
+  # a tag the tag must match them, be signed by a maintainer, and the CHANGELOG must have its
+  # section. Nothing is built for a release until this job passes. docs/RELEASING.md.
   release-metadata:
     name: Release metadata
     runs-on: ubuntu-latest
@@ -361,10 +362,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the tag checks read history and main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: node --test scripts/release.test.mjs scripts/npm-audit-gate.test.mjs scripts/dependency-age.test.mjs scripts/workflow-policy.test.mjs scripts/flatpak-manifest.test.mjs scripts/winget-manifest.test.mjs scripts/homebrew-manifest.test.mjs scripts/aur-pkgbuild.test.mjs
+      - run: node --test scripts/release.test.mjs scripts/npm-audit-gate.test.mjs scripts/dependency-age.test.mjs scripts/workflow-policy.test.mjs scripts/verify-tag.test.mjs scripts/flatpak-manifest.test.mjs scripts/winget-manifest.test.mjs scripts/homebrew-manifest.test.mjs scripts/aur-pkgbuild.test.mjs
       - name: Versions agree
         run: node scripts/release.mjs check
       - name: Tag matches the files and the changelog
@@ -372,13 +374,24 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: node scripts/release.mjs check --tag "$TAG"
+      # The key file is read from main: a tagged tree cannot bring its own key. checkout may
+      # leave the tag pointing straight at the commit, so the tag object is fetched again.
+      - name: The tag is signed by a maintainer key
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git fetch --no-tags --force origin "+refs/tags/$TAG:refs/tags/$TAG"
+          git fetch --no-tags origin main
+          git show "FETCH_HEAD:keys/allowed_signers" > "$RUNNER_TEMP/allowed_signers"
+          node scripts/verify-tag.mjs --tag "$TAG" --signers "$RUNNER_TEMP/allowed_signers"
 
   # The command-line tool for Linux and macOS, built natively on each platform. Linux builds
   # are static (musl), so they run on any distribution. Pure Rust, no C toolchain needed.
   cli:
     name: CLI (${{ matrix.name }})
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [engine]
+    needs: [engine, release-metadata]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: true
@@ -459,7 +472,7 @@ jobs:
   cli-windows:
     name: CLI (windows-x64)
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [engine]
+    needs: [engine, release-metadata]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -521,6 +534,7 @@ jobs:
   desktop:
     name: Desktop (${{ matrix.name }})
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [release-metadata]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

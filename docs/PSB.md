@@ -56,7 +56,7 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | One version everywhere (tag, file names, `--version`, About, README) | ✅ | From 0.10.0-rc.2 the files carry the candidate suffix and `scripts/release.mjs check --tag` fails the release when the tag differs. 0.10.0-rc.1, published earlier, says `0.10.0` inside |
 | Pre-releases are never "Latest"; an update never offers one to a stable user | ✅ | `scripts/release.mjs`, `electron/update.test.cjs` |
 | Stable means checked (14 / 7 / 1 day candidate, no open Critical or High) | ➖ | Early (0.y.z) line: no Stable release yet |
-| Releases are built and signed by CI from a signed tag | ⚠️ | CI builds, signs and attests every file from the tag (`ci.yml` publish job; nothing is uploaded by hand). The tags are annotated but not cryptographically signed. PSB-EX-9 |
+| Releases are built and signed by CI from a signed tag | ⚠️ | CI builds, signs and attests every file from the tag (`ci.yml` publish job; nothing is uploaded by hand). The tags are annotated but not cryptographically signed: the check is wired (`scripts/verify-tag.mjs`) and enforces once `keys/allowed_signers` lists a key. PSB-EX-9 |
 | Honest, dated notes; no silent security fixes | ✅ | CHANGELOG, release notes template |
 | Nothing is deleted | ✅ | A bad release is withdrawn with a notice |
 | Support table with real dates | ✅ | [SECURITY.md](../SECURITY.md#supported-versions) |
@@ -109,7 +109,7 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | PSB-EX-2 | CSP allows `'wasm-unsafe-eval'` | The browser build runs the engine as WebAssembly; the directive allows compiling WebAssembly only, not JavaScript `eval` | No `'unsafe-eval'`, no inline script; the desktop app uses the native engine | 2027-04-30 (review: split desktop and web CSP) |
 | PSB-EX-3 | Electron fuse `grantFileProtocolExtraPrivileges` left on | The app is loaded from `file://` and starts workers from it | Navigation blocked, no remote content, CSP; plan: move to a custom `app://` protocol | 2027-04-30 |
 | PSB-EX-5 | macOS builds are ad-hoc signed, not Developer ID-signed or notarised | No Apple Developer Program membership / Developer ID certificate yet ([SIGNING.md](SIGNING.md)); CI signing and notarisation are wired but gated on secrets | `SHA256SUMS` + Sigstore signature + GitHub attestations cover the `.dmg`/`.zip`; the Gatekeeper limitation is stated in the README and [VERIFY.md](VERIFY.md); the app runs after the user allows it once | 2027-04-30 |
-| PSB-EX-9 | Release tags are not cryptographically signed | No maintainer signing key is set up yet | `main` accepts only signed commits through reviewed pull requests; every release file carries a Sigstore-signed checksum and a build attestation that name the workflow and commit | 2027-04-30 |
+| PSB-EX-9 | Release tags are not cryptographically signed | No maintainer signing key is set up yet | `main` accepts only signed commits through reviewed pull requests; every release file carries a Sigstore-signed checksum and a build attestation that name the workflow and commit. The release workflow checks tag signatures as soon as `keys/allowed_signers` lists a key, and fails without one after the expiry date (`scripts/verify-tag.mjs`) | 2027-04-30 |
 
 An exception without an expiry date is a violation of the baseline; these are reviewed before every release.
 
