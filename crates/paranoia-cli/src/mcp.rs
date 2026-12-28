@@ -306,6 +306,29 @@ impl Server {
                 &read,
             ),
             tool(
+                "inspect_function",
+                "Inspect function",
+                "Token-saving composite: pseudocode (capped), callees and xrefs_to in one call.",
+                json!({
+                    "binary": bin, "address": addr,
+                    "max_lines": { "type": "integer", "minimum": 10, "maximum": 400 }
+                }),
+                &["address"],
+                &read,
+            ),
+            tool(
+                "decompile_batch",
+                "Decompile batch",
+                "Decompile up to 8 functions in one call to trace a call chain with minimal round-trips.",
+                json!({
+                    "binary": bin,
+                    "addresses": { "type": "array", "items": addr, "minItems": 1, "maxItems": 8 },
+                    "max_lines": { "type": "integer", "minimum": 10, "maximum": 200 }
+                }),
+                &["addresses"],
+                &read,
+            ),
+            tool(
                 "disassemble",
                 "Disassembly",
                 "Instructions from an address, with labels and comments.",
@@ -473,6 +496,31 @@ impl Server {
                 &write,
             ));
             v.push(tool(
+                "annotate_batch",
+                "Batch annotate",
+                "Rename or comment up to 32 addresses in one call and persist once.",
+                json!({
+                    "binary": bin,
+                    "items": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "address": addr,
+                                "name": { "type": "string" },
+                                "comment": { "type": "string" }
+                            },
+                            "required": ["address"],
+                            "additionalProperties": false
+                        }
+                    }
+                }),
+                &["items"],
+                &write,
+            ));
+            v.push(tool(
                 "set_prototype",
                 "Set function prototype",
                 "Set the C signature/prototype of a function (e.g. `int f(char *buf, int len)`). Empty text removes it.",
@@ -525,17 +573,49 @@ impl Server {
             "decompile" => {
                 let b = &mut self.pick_mut(a)?.bin;
                 let va = resolve(b, str_arg(a, "address")?)?;
-                let p = b.pseudocode(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?;
-                let mut out = format!("// {} at {:#x}\n", p.name, p.address);
-                if let Some(n) = &p.note {
-                    out.push_str(&format!("// {n}\n"));
+                decompile_text(b, va, None)
+            }
+            "inspect_function" => {
+                let b = &mut self.pick_mut(a)?.bin;
+                let va = resolve(b, str_arg(a, "address")?)?;
+                let max_lines = a.get("max_lines").and_then(Value::as_u64).unwrap_or(120).clamp(10, 400) as usize;
+                let mut out = decompile_text(b, va, Some(max_lines))?;
+                let callees = b.callees(va);
+                if !callees.is_empty() {
+                    out.push_str("\n// Callees:\n");
+                    for c in callees.iter().take(25) {
+                        out.push_str(&format!(
+                            "//   {:#x} {}{} x{}\n",
+                            c.address,
+                            c.name,
+                            if c.is_import { " [import]" } else { "" },
+                            c.count
+                        ));
+                    }
                 }
-                for l in &p.lines {
-                    out.push_str(&"    ".repeat(l.indent as usize));
-                    out.extend(l.tokens.iter().map(|t| t.t.as_str()));
-                    out.push('\n');
+                let xrefs = b.xrefs_to(va);
+                if !xrefs.is_empty() {
+                    out.push_str("\n// Xrefs to:\n");
+                    for x in xrefs.iter().take(25) {
+                        out.push_str(&format!("//   {:#x} {:?} in {}\n", x.from, x.kind, x.function_name.as_deref().unwrap_or("?")));
+                    }
                 }
                 Ok(out)
+            }
+            "decompile_batch" => {
+                let addrs = a.get("addresses").and_then(Value::as_array).ok_or_else(|| ToolError("`addresses` must be an array".into()))?;
+                if addrs.is_empty() || addrs.len() > 8 {
+                    return Err(ToolError("`addresses` must contain 1 to 8 items".into()));
+                }
+                let max_lines = a.get("max_lines").and_then(Value::as_u64).unwrap_or(80).clamp(10, 200) as usize;
+                let b = &mut self.pick_mut(a)?.bin;
+                let mut parts = Vec::with_capacity(addrs.len());
+                for item in addrs {
+                    let s = item.as_str().ok_or_else(|| ToolError("each address must be a string".into()))?;
+                    let va = resolve(b, s)?;
+                    parts.push(decompile_text(b, va, Some(max_lines))?);
+                }
+                Ok(parts.join("\n"))
             }
             "disassemble" => {
                 let b = &self.pick(a)?.bin;
@@ -733,6 +813,31 @@ impl Server {
                     out.push_str(&format!("Applied: {renamed} functions renamed.\n"));
                 }
                 Ok(out)
+            }
+            "annotate_batch" => {
+                let items = a.get("items").and_then(Value::as_array).ok_or_else(|| ToolError("`items` must be an array".into()))?;
+                if items.is_empty() || items.len() > 32 {
+                    return Err(ToolError("`items` must contain 1 to 32 items".into()));
+                }
+                let i = self.index(a)?;
+                let before = self.bins[i].bin.annotations().clone();
+                let b = &mut self.bins[i].bin;
+                b.checkpoint();
+                let mut count = 0usize;
+                for item in items {
+                    let addr_s = item.get("address").and_then(Value::as_str).ok_or_else(|| ToolError("missing `address`".into()))?;
+                    let va = resolve(b, addr_s)?;
+                    if let Some(n) = item.get("name").and_then(Value::as_str) {
+                        b.rename(va, n.trim());
+                        count += 1;
+                    }
+                    if let Some(c) = item.get("comment").and_then(Value::as_str) {
+                        b.set_comment(va, c);
+                        count += 1;
+                    }
+                }
+                self.persist(i, before)?;
+                Ok(format!("Applied {count} annotations."))
             }
             "rename" | "set_comment" | "rename_variable" | "set_prototype" | "set_var_type" => {
                 let i = self.index(a)?;
@@ -1018,6 +1123,25 @@ fn triage(b: &Binary, a: &Value) -> String {
 }
 
 /// Structured human-readable triage summary, routed through `Server::disclose`.
+fn decompile_text(b: &mut Binary, va: u64, max_lines: Option<usize>) -> Result<String, ToolError> {
+    let p = b.pseudocode(va).ok_or_else(|| ToolError(format!("no function at {va:#x}")))?;
+    let mut out = format!("// {} at {:#x}\n", p.name, p.address);
+    if let Some(n) = &p.note {
+        out.push_str(&format!("// {n}\n"));
+    }
+    let limit = max_lines.unwrap_or(usize::MAX);
+    for (idx, l) in p.lines.iter().enumerate() {
+        if idx >= limit {
+            out.push_str(&format!("// ... ({} more lines)\n", p.lines.len() - limit));
+            break;
+        }
+        out.push_str(&"  ".repeat(l.indent as usize));
+        out.extend(l.tokens.iter().map(|t| t.t.as_str()));
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 fn weaknesses_text(b: &Binary) -> String {
     let w = b.weaknesses();
     if w.findings.is_empty() {

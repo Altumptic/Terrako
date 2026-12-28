@@ -249,6 +249,8 @@ enum QueryCmd {
     Types,
     /// Saved user annotations (names, comments, prototypes, bookmarks, non-returning functions).
     Annotations,
+    /// Read JSON query lines from stdin after analysing the file once (fast batch mode).
+    Batch,
 }
 
 #[derive(Subcommand)]
@@ -638,6 +640,7 @@ fn main() -> Result<()> {
                 QueryCmd::Bytes { address, length } => query::What::Bytes(address, length),
                 QueryCmd::Types => query::What::Types,
                 QueryCmd::Annotations => query::What::Annotations,
+                QueryCmd::Batch => query::What::Batch,
             };
             query::run(&file, workspace, what)?;
         }
