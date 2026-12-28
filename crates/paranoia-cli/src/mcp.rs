@@ -831,23 +831,23 @@ impl Server {
                     return Err(ToolError("`items` must contain 1 to 32 items".into()));
                 }
                 let i = self.index(a)?;
-                let before = self.bins[i].bin.annotations().clone();
-                let b = &mut self.bins[i].bin;
-                b.checkpoint();
-                let mut count = 0usize;
-                for item in items {
-                    let addr_s = item.get("address").and_then(Value::as_str).ok_or_else(|| ToolError("missing `address`".into()))?;
-                    let va = resolve(b, addr_s)?;
-                    if let Some(n) = item.get("name").and_then(Value::as_str) {
-                        b.rename(va, n.trim());
-                        count += 1;
+                let count = self.write(i, |b| {
+                    b.checkpoint();
+                    let mut count = 0usize;
+                    for item in items {
+                        let addr_s = item.get("address").and_then(Value::as_str).ok_or_else(|| ToolError("missing `address`".into()))?;
+                        let va = resolve(b, addr_s)?;
+                        if let Some(n) = item.get("name").and_then(Value::as_str) {
+                            b.rename(va, n.trim());
+                            count += 1;
+                        }
+                        if let Some(c) = item.get("comment").and_then(Value::as_str) {
+                            b.set_comment(va, c);
+                            count += 1;
+                        }
                     }
-                    if let Some(c) = item.get("comment").and_then(Value::as_str) {
-                        b.set_comment(va, c);
-                        count += 1;
-                    }
-                }
-                self.persist(i, before)?;
+                    Ok(count)
+                })?;
                 Ok(format!("Applied {count} annotations."))
             }
             "rename" | "set_comment" | "rename_variable" | "set_prototype" | "set_var_type" => {
