@@ -263,6 +263,9 @@ export interface DesktopBridge {
   checkForUpdates(): Promise<UpdateResult>;
   checkCves(libs: { name: string; version?: string; ecosystem?: string }[]): Promise<{ ok: boolean; error?: string; results: { name: string; version: string | null; vulns: { id: string; summary: string }[] }[] }>;
   externalTools(): Promise<{ git: boolean; jadx: boolean; ilspycmd: boolean; diec: boolean; frida: boolean; sandbox: boolean }>;
+  gitPickStatus(): Promise<{ ok: boolean; available: boolean; changes?: string[]; error?: string } | null>;
+  sandboxRun(filePath: string): Promise<{ ok: boolean; refused: boolean; reason?: string; stdout?: string }>;
+  agentAllowed(cmd: string): Promise<boolean>;
   /** `process.platform` of the shell, available before the first paint. */
   platform: string;
   saveDialog(defaultName: string, filters: { name: string; extensions: string[] }[]): Promise<string | null>;

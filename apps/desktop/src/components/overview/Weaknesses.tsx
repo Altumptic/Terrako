@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { desktop } from "../../engine/client";
-import type { ExternalFormatHint, WeaknessReport } from "../../engine/types";
+import type { ExternalFormatHint, HarLink, WeaknessReport } from "../../engine/types";
 import { useT } from "../../i18n";
 import { readPrefs } from "../../prefs";
 import { fmtAddr, useStore } from "../../store";
@@ -17,6 +17,11 @@ export function Weaknesses() {
   const [report, setReport] = useState<WeaknessReport | null>(null);
   const [formats, setFormats] = useState<ExternalFormatHint[]>([]);
   const [cveState, setCveState] = useState<string | null>(null);
+  const [harOpen, setHarOpen] = useState(false);
+  const [harInput, setHarInput] = useState("");
+  const [harLinks, setHarLinks] = useState<HarLink[] | null>(null);
+  const [harErr, setHarErr] = useState<string | null>(null);
+  const [toolStatus, setToolStatus] = useState<string | null>(null);
 
   useEffect(() => {
     if (!session || !info) {
@@ -61,6 +66,34 @@ export function Weaknesses() {
     setCveState(hits.length ? hits.join(", ") : t("about.weak.cveNone"));
   };
 
+  const runHarLink = async () => {
+    if (!session || !harInput.trim()) return;
+    setHarErr(null);
+    try {
+      const links = await session.linkHar(harInput);
+      setHarLinks(links);
+    } catch (e) {
+      setHarErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const checkSandbox = async () => {
+    if (!desktop) return;
+    const res = await desktop.sandboxRun(info.file_name);
+    setToolStatus(res.ok ? (res.stdout || t("about.weak.sandboxOk")) : (res.reason ?? t("about.weak.sandboxRefused")));
+  };
+
+  const checkGit = async () => {
+    if (!desktop) return;
+    const res = await desktop.gitPickStatus();
+    if (!res) return;
+    if (!res.ok) {
+      setToolStatus(res.error || t("about.weak.gitErr"));
+      return;
+    }
+    setToolStatus(res.changes?.length ? res.changes.join(", ") : t("about.weak.gitClean"));
+  };
+
   return (
     <section aria-labelledby="ab-weak-h" className="ab-secs">
       <div className="ab-h-row">
@@ -69,16 +102,65 @@ export function Weaknesses() {
         </h2>
         <div className="ab-h-row">
           {desktop && (
-            <button type="button" className="btn sm" onClick={() => void checkCves()}>
-              {t("about.weak.checkCve")}
-            </button>
+            <>
+              <button type="button" className="btn sm" onClick={() => void checkCves()}>
+                {t("about.weak.checkCve")}
+              </button>
+              <button type="button" className="btn sm" onClick={() => void checkSandbox()}>
+                {t("about.weak.sandboxBtn")}
+              </button>
+              <button type="button" className="btn sm" onClick={() => void checkGit()}>
+                {t("about.weak.gitBtn")}
+              </button>
+            </>
           )}
+          <button type="button" className="btn sm" onClick={() => setHarOpen((v) => !v)}>
+            {t("about.weak.harBtn")}
+          </button>
           <button type="button" className="btn sm" onClick={() => void copyReport()}>
             {t("about.weak.copyReport")}
           </button>
         </div>
       </div>
       {cveState && <p className="ab-muted small">{cveState}</p>}
+      {toolStatus && <p className="ab-muted small">{toolStatus}</p>}
+      {harOpen && (
+        <div className="ab-secs">
+          <textarea
+            className="input"
+            rows={3}
+            aria-label={t("about.weak.harLabel")}
+            placeholder={t("about.weak.harLabel")}
+            value={harInput}
+            onChange={(e) => setHarInput(e.target.value)}
+          />
+          <button type="button" className="btn sm" onClick={() => void runHarLink()}>
+            {t("about.weak.harRun")}
+          </button>
+          {harErr && <p className="ab-muted small">{harErr}</p>}
+          {harLinks && (
+            <ul className="ab-muted small">
+              {harLinks.length === 0 ? (
+                <li>{t("about.weak.harNone")}</li>
+              ) : (
+                harLinks.map((l, i) => (
+                  <li key={`${l.host}-${i}`}>
+                    <span className="mono">{l.host}</span> — {l.matched_string}
+                    {l.function != null && (
+                      <>
+                        {" "}
+                        <button type="button" className="link mono" onClick={() => void goto(l.function!)}>
+                          {l.function_name ?? fmtAddr(l.function, info)}
+                        </button>
+                      </>
+                    )}
+                  </li>
+                ))
+              )}
+            </ul>
+          )}
+        </div>
+      )}
       {formats.length > 0 && (
         <ul className="ab-muted small">
           {formats.map((f) => (
