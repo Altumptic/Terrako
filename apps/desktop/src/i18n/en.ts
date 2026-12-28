@@ -530,6 +530,9 @@ export const en: Record<Key, Entry> = {
   "toast.noreturnOff": "Mark removed",
   "toast.aiComment": "Answer saved as a comment",
   "toast.aiCommentAdded": "Answer added after the existing comment",
+  "m.welcomeAgain": "Show welcome again",
+  "intro.title": "Welcome to Terrako",
+  "intro.skip": "Skip",
   // @@end shell
 
   // @@views

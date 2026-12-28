@@ -9,6 +9,8 @@
 //   - the app's version is the package version and the engine is the one shipped in the package;
 //   - the file given on the command line is analysed: the list column, the work panel and a function list with rows;
 //   - no uncaught exception or console error on the way, and no network request at all.
+// Then it starts the app once more without a file: the first-run welcome shows, Esc finishes it, a file can be opened
+// from it, and Skip leaves the start screen.
 // Then it asks the app to close (Browser.close) and waits for it to exit.
 //
 // Needs Node 22 (global WebSocket and fetch). On Linux run it under xvfb-run with --no-sandbox
@@ -112,11 +114,36 @@ try {
   fail(String(e.message ?? e));
 }
 // The app should leave by itself after being asked to close.
-if (app) {
-  const { left, requests } = await app.cleanup();
+async function left(started) {
+  const { left, requests } = await started.cleanup();
   if (!left) fail("the app did not exit after being asked to close");
   for (const url of requests) fail(`the app asked the network for ${url} by itself`);
   console.log(`smoke: network requests ${requests.length}`);
+}
+if (app) await left(app);
+
+/** A first start without a file, on a clean profile. */
+async function firstRun() {
+  app = await launch({ dir, sandbox: !flag("--no-sandbox"), deadline });
+  const { ev } = app;
+  const has = (selector) => ev(`!!document.querySelector(${JSON.stringify(selector)})`);
+  while (Date.now() < deadline && !(await has(".welcome"))) await sleep(500);
+  if (!(await has(".intro"))) fail("the first start does not show the welcome");
+  await ev(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+  await sleep(300);
+  if (!(await has(".intro.done .btn.primary:not(:disabled)"))) fail("no way to open a file from the finished welcome");
+  await ev(`[...document.querySelectorAll(".intro-actions .btn:not(.primary)")].at(-1)?.click()`);
+  await sleep(300);
+  if ((await has(".intro")) || !(await has(".drop-zone .btn.primary"))) fail("Skip did not lead to the start screen");
+  console.log("smoke: first-run welcome checked");
+  for (const l of app.errors) fail(l);
+  await app.close();
+  await left(app);
+}
+try {
+  await firstRun();
+} catch (e) {
+  fail(String(e.message ?? e));
 }
 if (problems.length) {
   console.error("smoke: FAILED");

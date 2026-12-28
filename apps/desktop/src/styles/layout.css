@@ -52,6 +52,56 @@
     display: none;
   }
 }
+/* ---- First-run welcome: the band and the square are sewn once, then the choices appear ---- */
+.intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+.intro-band {
+  align-self: stretch;
+  animation: sew-band 1.8s steps(40) both;
+}
+@keyframes sew-band {
+  from {
+    clip-path: inset(0 50%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.intro.done .intro-band,
+.intro.done .sewing .sew-ring {
+  animation: none;
+}
+.intro-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: var(--fs-hero);
+  line-height: 1.1;
+  color: var(--text);
+}
+.intro .tagline {
+  margin: 0;
+}
+.intro-card {
+  align-self: stretch;
+  padding: 8px 24px 16px;
+  border-radius: var(--radius-panel);
+  background: var(--bg-panel);
+  text-align: left;
+}
+.intro-card .input {
+  width: 240px;
+  max-width: 100%;
+}
+.intro-actions {
+  display: flex;
+  gap: 12px;
+}
 .welcome-tools {
   display: flex;
   align-items: center;

@@ -60,7 +60,7 @@ test("the name is stored as given, an empty one removes it, and a broken store g
 test("the nickname never leaves the profile: the assistant, the store and reports do not read it", () => {
   const walk = (dir) => readdirSync(join(root, dir)).flatMap((n) => (statSync(join(root, dir, n)).isDirectory() ? walk(`${dir}/${n}`) : [`${dir}/${n}`]));
   const users = [...walk("src"), ...walk("electron")].filter((f) => /\.(tsx?|cjs)$/.test(f) && /from\s+"[./]+\/profile"|require\("\.\/profile|paranoia\.profile/.test(read(f)));
-  assert.deepEqual(users.sort(), ["src/components/ProfileBadge.tsx", "src/components/ProfileDialog.tsx", "src/profile.ts"]);
+  assert.deepEqual(users.sort(), ["src/components/ProfileBadge.tsx", "src/components/ProfileDialog.tsx", "src/components/WelcomeIntro.tsx", "src/profile.ts"]);
   assert.doesNotMatch(read("electron/ai.cjs"), /nick|profile\./i);
 });
 

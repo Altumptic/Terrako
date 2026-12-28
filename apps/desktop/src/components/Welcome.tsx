@@ -1,4 +1,5 @@
 import { ArrowUpRight, Trash2 } from "lucide-react";
+import { useEffect } from "react";
 
 import { getBackend, isDesktop } from "../engine/client";
 import { pickFile } from "../files";
@@ -10,6 +11,8 @@ import { AppIcon } from "./Logo";
 import { SettingsMenu } from "./MenuBar";
 import { ProfileBadge } from "./ProfileBadge";
 import { useFormatSize } from "./overview/shared";
+import { shouldShow, useIntro } from "../welcomeIntro";
+import { WelcomeIntro } from "./WelcomeIntro";
 
 const SHORTCUTS: [string, "welcome.key.open" | "welcome.key.go" | "welcome.key.graph" | "welcome.key.pseudo" | "welcome.key.rename" | "welcome.key.comment" | "welcome.key.xrefs" | "welcome.key.back"][] = [
   ["Ctrl O", "welcome.key.open"],
@@ -36,6 +39,14 @@ export function Welcome() {
   const recent = useStore((s) => s.recent);
   const toast = useStore((s) => s.toast);
   const sizeText = useFormatSize();
+  const seen = useIntro((s) => s.seen);
+  const loading = useStore((s) => s.loading) != null;
+  const intro = shouldShow({ seen, loading, hasSession: false });
+
+  // A file from the command line, a drop or the dialog: the first-run welcome is over.
+  useEffect(() => {
+    if (loading && !seen) useIntro.getState().close();
+  }, [loading, seen]);
 
   const choose = async () => {
     const src = await pickFile();
@@ -55,120 +66,126 @@ export function Welcome() {
           <SettingsMenu only={["file", "help", "settings"]} />
         </div>
       </header>
-      <StitchDivider kind="star" className="welcome-band" />
+      {!intro && <StitchDivider kind="star" className="welcome-band" />}
 
-      <main className="welcome-inner">
-        <section className="hero">
-          <h1>{t("welcome.title")}</h1>
-          <p className="tagline">{t("welcome.tagline")}</p>
-        </section>
+      {intro ? (
+        <main className="welcome-inner">
+          <WelcomeIntro onOpen={choose} />
+        </main>
+      ) : (
+        <main className="welcome-inner">
+          <section className="hero">
+            <h1>{t("welcome.title")}</h1>
+            <p className="tagline">{t("welcome.tagline")}</p>
+          </section>
 
-        {/* The drop target: a click anywhere on it is a pointer shortcut for the button, which is the one control. */}
-        <section className="drop-zone" role="presentation" onClick={choose}>
-          <div className="drop-text">
-            <div className="drop-title">{t("welcome.drop")}</div>
-            <div className="drop-sub">{t("welcome.drop.sub")}</div>
-          </div>
-          <button
-            className="btn primary"
-            onClick={(e) => {
-              e.stopPropagation();
-              choose();
-            }}
-          >
-            {t("welcome.open")}
-          </button>
-        </section>
-        <p className="private-note">{isDesktop ? t("welcome.private.native") : t("welcome.private.wasm")}</p>
+          {/* The drop target: a click anywhere on it is a pointer shortcut for the button, which is the one control. */}
+          <section className="drop-zone" role="presentation" onClick={choose}>
+            <div className="drop-text">
+              <div className="drop-title">{t("welcome.drop")}</div>
+              <div className="drop-sub">{t("welcome.drop.sub")}</div>
+            </div>
+            <button
+              className="btn primary"
+              onClick={(e) => {
+                e.stopPropagation();
+                choose();
+              }}
+            >
+              {t("welcome.open")}
+            </button>
+          </section>
+          <p className="private-note">{isDesktop ? t("welcome.private.native") : t("welcome.private.wasm")}</p>
 
-        <div className="welcome-cols">
-          <section aria-labelledby="w-recent">
-            <h2 id="w-recent" className="w-h">
-              {t("welcome.recent")}
-              {recent.length > 0 && <span className="count">{recent.length}</span>}
-            </h2>
-            {recent.length === 0 ? (
-              <p className="w-muted">{t("welcome.recent.empty")}</p>
-            ) : (
-              <ul className="recent-list">
-                {recent.map((r) => (
-                  <li key={r.sha256}>
-                    <button
-                      className="recent-item"
-                      onClick={() => {
-                        if (r.path) open({ kind: "path", path: r.path });
-                        else {
-                          toast(t("welcome.recent.again", { name: r.name }));
-                          choose();
-                        }
-                      }}
-                      title={r.path ?? r.sha256}
-                    >
-                      <span className="recent-sig">
-                        <FileSquare sha256={r.fileSha256 ?? r.sha256} size={31} />
-                      </span>
-                      <span className="recent-name">{r.name}</span>
-                      <span className="recent-meta">
-                        {formatLabel(r.format)} · {archLabel(r.arch)} · {sizeText(r.size)} · {ago(r.openedAt, t)}
-                      </span>
-                      <ArrowUpRight size={14} className="recent-go" aria-hidden="true" />
-                    </button>
-                    <button
-                      className="icon-btn recent-x"
-                      title={t("welcome.recent.remove")}
-                      aria-label={t("welcome.recent.removeNamed", { name: r.name })}
-                      onClick={async () => {
-                        await getBackend().removeRecent(r.sha256);
-                        useStore.getState().loadRecent();
-                      }}
-                    >
-                      <Trash2 size={13} aria-hidden="true" />
-                    </button>
-                  </li>
+          <div className="welcome-cols">
+            <section aria-labelledby="w-recent">
+              <h2 id="w-recent" className="w-h">
+                {t("welcome.recent")}
+                {recent.length > 0 && <span className="count">{recent.length}</span>}
+              </h2>
+              {recent.length === 0 ? (
+                <p className="w-muted">{t("welcome.recent.empty")}</p>
+              ) : (
+                <ul className="recent-list">
+                  {recent.map((r) => (
+                    <li key={r.sha256}>
+                      <button
+                        className="recent-item"
+                        onClick={() => {
+                          if (r.path) open({ kind: "path", path: r.path });
+                          else {
+                            toast(t("welcome.recent.again", { name: r.name }));
+                            choose();
+                          }
+                        }}
+                        title={r.path ?? r.sha256}
+                      >
+                        <span className="recent-sig">
+                          <FileSquare sha256={r.fileSha256 ?? r.sha256} size={31} />
+                        </span>
+                        <span className="recent-name">{r.name}</span>
+                        <span className="recent-meta">
+                          {formatLabel(r.format)} · {archLabel(r.arch)} · {sizeText(r.size)} · {ago(r.openedAt, t)}
+                        </span>
+                        <ArrowUpRight size={14} className="recent-go" aria-hidden="true" />
+                      </button>
+                      <button
+                        className="icon-btn recent-x"
+                        title={t("welcome.recent.remove")}
+                        aria-label={t("welcome.recent.removeNamed", { name: r.name })}
+                        onClick={async () => {
+                          await getBackend().removeRecent(r.sha256);
+                          useStore.getState().loadRecent();
+                        }}
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section aria-labelledby="w-keys">
+              <h2 id="w-keys" className="w-h">
+                {t("welcome.keys")}
+              </h2>
+              <div className="shortcuts">
+                {SHORTCUTS.map(([k, v]) => (
+                  <div key={k} className="shortcut">
+                    <span>{t(v)}</span>
+                    <span className="keys">
+                      {k.split(" ").map((p) => (
+                        <span key={p} className="kbd">
+                          {p}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
                 ))}
-              </ul>
-            )}
+              </div>
+            </section>
+          </div>
+
+          <section className="features" aria-label={t("welcome.features")}>
+            {(["formats", "cpus", "decompiler", "private"] as const).map((f) => (
+              <div key={f} className="feature">
+                <h3 className="feature-title">{t(`welcome.f.${f}.title` as const)}</h3>
+                <p className="feature-text">{t(`welcome.f.${f}.text` as const)}</p>
+              </div>
+            ))}
           </section>
 
-          <section aria-labelledby="w-keys">
-            <h2 id="w-keys" className="w-h">
-              {t("welcome.keys")}
-            </h2>
-            <div className="shortcuts">
-              {SHORTCUTS.map(([k, v]) => (
-                <div key={k} className="shortcut">
-                  <span>{t(v)}</span>
-                  <span className="keys">
-                    {k.split(" ").map((p) => (
-                      <span key={p} className="kbd">
-                        {p}
-                      </span>
-                    ))}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-
-        <section className="features" aria-label={t("welcome.features")}>
-          {(["formats", "cpus", "decompiler", "private"] as const).map((f) => (
-            <div key={f} className="feature">
-              <h3 className="feature-title">{t(`welcome.f.${f}.title` as const)}</h3>
-              <p className="feature-text">{t(`welcome.f.${f}.text` as const)}</p>
-            </div>
-          ))}
-        </section>
-
-        <StitchDivider className="foot-band" />
-        <footer className="welcome-foot">
-          <span>{t("welcome.version", { version: __APP_VERSION__ })}</span>
-          <span className="dot" aria-hidden="true" />
-          <span>{t("welcome.license")}</span>
-          <span className="dot" aria-hidden="true" />
-          <span>{isDesktop ? t("welcome.engine.native") : t("welcome.engine.wasm")}</span>
-        </footer>
-      </main>
+          <StitchDivider className="foot-band" />
+          <footer className="welcome-foot">
+            <span>{t("welcome.version", { version: __APP_VERSION__ })}</span>
+            <span className="dot" aria-hidden="true" />
+            <span>{t("welcome.license")}</span>
+            <span className="dot" aria-hidden="true" />
+            <span>{isDesktop ? t("welcome.engine.native") : t("welcome.engine.wasm")}</span>
+          </footer>
+        </main>
+      )}
     </div>
   );
 }

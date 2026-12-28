@@ -11,6 +11,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - An embroidered signature of every file, from its SHA-256, the same square as [altumptic.com/stitch](https://altumptic.com/stitch) draws: in the fingerprint panel (save it as an SVG picture or copy it as text), beside recent files and for both files of a comparison. It helps tell files apart at a glance; the hash is what proves identity.
 - **Save QR code** in the fingerprint panel: an embroidered QR code, as SVG, that holds `sha256:` and the file's hash. It has no address, so scanning it sends nothing.
 - A local profile (Settings → Profile): an optional nickname and an icon sewn from it, the same square altumptic.com/stitch gives for that word, shown beside the settings button and on the welcome screen. It is not an account and never leaves the computer.
+- A short welcome on the first start: a band and a square sew themselves in once, then you can choose the language, a nickname and a theme, open a file, or skip. A click or a key finishes it at once, it does not move with reduced motion, and Help → Show welcome again brings it back.
 
 ### Fixed
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.

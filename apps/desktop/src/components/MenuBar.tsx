@@ -8,6 +8,7 @@ import { debug } from "../debug";
 import { useT, type Key, type TFunction } from "../i18n";
 import { pickFile } from "../files";
 import { useStore, type CenterTab } from "../store";
+import { useIntro } from "../welcomeIntro";
 
 /** Opens a project page: the desktop app hands allow-listed https links to the system browser. */
 function openLink(url: string): void {
@@ -285,6 +286,7 @@ export function useMenus(): MenuGroup[] {
         label: t("menu.help"),
         items: [
           { label: t("m.shortcuts"), run: () => st().set("shortcutsOpen", true) },
+          { label: t("m.welcomeAgain"), disabled: !noFile, run: () => useIntro.getState().replay() },
           { label: t("m.docs"), run: () => openLink(LINKS.docs) },
           { label: t("m.standards"), run: () => openLink(LINKS.standards) },
           { label: t("m.reportVuln"), run: () => openLink(LINKS.security) },

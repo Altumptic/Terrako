@@ -9,10 +9,8 @@ import { SQUARE, weave } from "./weave";
 
 /** Below this many pixels a cross cannot be seen, so each stitch is a solid dash. */
 const CROSSES_FROM = 120;
-/** Delay between one ring and the next. */
-const RING_MS = 40;
-
-export function Sewing({ size, loop = false, word = "Terrako" }: { size: number; loop?: boolean; word?: string }) {
+/** `ringMs` is the delay between one ring of stitches and the next. */
+export function Sewing({ size, loop = false, word = "Terrako", ringMs = 40 }: { size: number; loop?: boolean; word?: string; ringMs?: number }) {
   const cross = size >= CROSSES_FROM;
   const { one, two } = useMemo(() => {
     const square = weave(sha256(word));
@@ -24,7 +22,7 @@ export function Sewing({ size, loop = false, word = "Terrako" }: { size: number;
     <svg className={`stitch-square sewing${loop ? " loop" : ""} ${cross ? "stitch-crosses" : "stitch-dashes"}`} width={size} height={size} viewBox={`0 ${top} ${side} ${side}`} aria-hidden="true" focusable="false">
       <rect className="stitch-cloth" x={0} y={top} width={side} height={side} />
       {Array.from({ length: RINGS }, (_, ring) => (
-        <g key={ring} className="sew-ring" style={{ animationDelay: `${ring * RING_MS}ms` }}>
+        <g key={ring} className="sew-ring" style={{ animationDelay: `${ring * ringMs}ms` }}>
           <path className="stitch-one" d={one[ring]} />
           <path className="stitch-two" d={two[ring]} />
         </g>

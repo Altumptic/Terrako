@@ -538,6 +538,9 @@ export const uk = {
   "toast.noreturnOff": "Позначку знято",
   "toast.aiComment": "Відповідь збережено як коментар",
   "toast.aiCommentAdded": "Відповідь додано після наявного коментаря",
+  "m.welcomeAgain": "Показати вітання знову",
+  "intro.title": "Вітаємо в Terrako",
+  "intro.skip": "Пропустити",
   // @@end shell
 
   // @@views
