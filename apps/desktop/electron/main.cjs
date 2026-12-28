@@ -17,6 +17,7 @@ const osv = require("./osv.cjs");
 const externalTools = require("./externalTools.cjs");
 const gitSync = require("./gitSync.cjs");
 const sandbox = require("./sandbox.cjs");
+const agentTerminal = require("./agentTerminal.cjs");
 
 const isDev = !app.isPackaged && process.env.PARANOIA_DEV_URL;
 const ROOT = path.resolve(__dirname, "..");
@@ -697,6 +698,9 @@ handle("sandbox:run", async (_e, filePath) => {
   if (!pathAllowed(filePath)) return { ok: false, refused: true, reason: "Path not allowed." };
   return sandbox.runInSandbox(filePath);
 });
+
+// Allowlisted agent CLI check (claude, codex, opencode, gemini).
+handle("agent:allowed", (_e, cmd) => agentTerminal.isAllowedAgent(cmd));
 
 // Drag & drop: the preload resolves a dropped File to its path (only real files have one).
 ipcMain.on("path:allow", (e, p) => {

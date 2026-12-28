@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld("paranoia", {
   externalTools: () => ipcRenderer.invoke("tools:external"),
   gitPickStatus: () => ipcRenderer.invoke("git:pickStatus"),
   sandboxRun: (filePath) => ipcRenderer.invoke("sandbox:run", filePath),
+  agentAllowed: (cmd) => ipcRenderer.invoke("agent:allowed", cmd),
   // Known before the first paint, so the title bar can reserve room for the traffic lights.
   platform: process.platform,
   saveDialog: (name, filters) => ipcRenderer.invoke("dialog:save", name, filters),
