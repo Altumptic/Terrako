@@ -9,6 +9,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - A theme picker with System and six themes, each shown in its own colours, in Preferences; the settings menu lists the same seven. The two high-contrast themes are choices in the picker, which replaces the separate high-contrast switch.
 - Embroidery around the work: bands on the welcome screen, under the header and in About and Preferences, a small square that sews itself while a file loads (still with reduced motion) and a rhomb over empty lists. Never under code.
 - An embroidered signature of every file, from its SHA-256, the same square as [altumptic.com/stitch](https://altumptic.com/stitch) draws: in the fingerprint panel (save it as an SVG picture or copy it as text), beside recent files and for both files of a comparison. It helps tell files apart at a glance; the hash is what proves identity.
+- **Save QR code** in the fingerprint panel: an embroidered QR code, as SVG, that holds `sha256:` and the file's hash. It has no address, so scanning it sends nothing.
 
 ### Fixed
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.

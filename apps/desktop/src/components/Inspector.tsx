@@ -7,6 +7,7 @@ import { explainFunction, glossOf, isAutoName } from "../explain";
 import { useT, type Key, type TFunction } from "../i18n";
 import { FileSquare } from "../stitch/FileSquare";
 import { fromHex } from "../stitch/hash";
+import { reportArtSvg } from "../stitch/reportArt";
 import { signatureSvg } from "../stitch/svg";
 import { asText } from "../stitch/text";
 import { weave } from "../stitch/weave";
@@ -135,6 +136,9 @@ function FileColumn() {
             </button>
             <button className="btn sm" onClick={() => copyText(asText(weave(fromHex(signed))))}>
               {t("sig.copyText")}
+            </button>
+            <button className="btn sm" title={t("sig.saveQr.hint")} onClick={() => save(`${info.file_name}.sha256-qr.svg`, reportArtSvg(signed).qr)}>
+              {t("sig.saveQr")}
             </button>
           </div>
         </div>

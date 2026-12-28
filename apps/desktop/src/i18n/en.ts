@@ -786,6 +786,8 @@ export const en: Record<Key, Entry> = {
   "sig.save": "Save picture",
   "sig.copyText": "Copy as text",
   "sig.saveFail": "Could not save: {message}",
+  "sig.saveQr": "Save QR code",
+  "sig.saveQr.hint": "An embroidered QR code that holds “sha256:” and this file's hash. It has no address, so scanning it sends nothing.",
   // @@end overview
 
   // @@dialogs

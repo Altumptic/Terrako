@@ -6,6 +6,9 @@ import { crosses, SQUARE, weave } from "./weave";
 /** Black cloth, white and red thread: how a file's square is drawn everywhere (also .stitch-brand in app.css). */
 export const BRAND_CLOTH = { cloth: "#0d0e0f", one: "#f4f0ea", two: "#c81e2b" };
 
+/** White cloth, for what a camera reads: a reader of QR codes expects dark on light. */
+export const WHITE_CLOTH = { cloth: "#f4f0ea", one: "#0d0e0f", two: "#c81e2b" };
+
 /** Bare cloth round the square, in SVG units (ten a stitch). */
 const EDGE = 10;
 
