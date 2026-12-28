@@ -4,8 +4,8 @@
     python scripts/brand.py                         (from the repo root)
     node scripts/brand.mjs                          (the SVG variants; run it first)
 
-The mark is parsed from the SVG (tile radius, gradient stops, arc geometry), so editing the
-SVG and re-running this script updates the icons. The wordmark "Terrako" is Source Serif 4
+The mark is parsed from the SVG (tile and pixel cells), so editing the SVG and re-running this
+script updates the icons. The wordmark "Terrako" is Source Serif 4
 (semibold), taken from the bundled @fontsource-variable package in apps/desktop/node_modules
 and turned into outlines: the lockups carry no font reference and nothing is fetched.
 
@@ -14,8 +14,7 @@ Writes:
   packaging/flatpak/app.paranoia.Paranoia.png
   assets/brand/{lockup-light.{svg,png},lockup-dark.{svg,png},social-preview.png}
   site/og.png
-The icon tile is the one place the brand uses a gradient (see docs/BRAND.md); the lockup
-wordmark and everything else is flat.
+Everything is flat colour (see docs/BRAND.md).
 """
 import io
 import re
@@ -27,7 +26,7 @@ from pathlib import Path
 from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 BRAND = ROOT / "assets/brand"
@@ -40,18 +39,13 @@ SCREENSHOT = ROOT / "docs/screenshots/pseudocode-dark.png"
 # ---------------------------------------------------------------- the mark
 
 def parse_mark(svg):
-    """Pull the geometry out of terrako-mark.svg (kept exactly as supplied)."""
-    stops = re.findall(r'<stop offset="([\d.]+)" stop-color="(#[0-9A-Fa-f]{6})"', svg)
-    rx = float(re.search(r'<rect width="512" height="512" rx="([\d.]+)"', svg).group(1))
-    arcs = [
-        (float(a), float(b), float(r), float(x), float(w), c)
-        for a, b, r, x, c, w in re.findall(
-            r'<path d="M([\d.]+) ([\d.]+) A([\d.]+)\d* \d+ \d \d \d ([\d.]+) [\d.]+"[^>]*stroke="(#[0-9A-Fa-f]{6})" stroke-width="([\d.]+)"', svg
-        )
+    """Read terrako-mark.svg: the dark tile and one path of pixel cells per colour (44 x 44 grid)."""
+    rx, tile = re.search(r'<rect width="44" height="44" rx="([\d.]+)" fill="(#[0-9A-Fa-f]{6})"', svg).groups()
+    layers = [
+        (colour, [(int(c), int(r)) for c, r in re.findall(r"M(\d+)\.06 (\d+)\.06h", path)])
+        for colour, path in re.findall(r'<path fill="(#[0-9A-Fa-f]{6})" d="([^"]+)"', svg)
     ]
-    dome = re.search(r'<path d="M([\d.]+) ([\d.]+) A([\d.]+) [\d.]+ 0 0 1 ([\d.]+) [\d.]+ Z" fill="(#[0-9A-Fa-f]{6})"', svg)
-    bar = re.search(r'<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="([\d.]+)" fill="(#[0-9A-Fa-f]{6})"', svg)
-    return {"stops": stops, "rx": rx, "arcs": arcs, "dome": dome.groups(), "bar": bar.groups()}
+    return {"rx": float(rx), "tile": tile, "layers": layers}
 
 
 def hexrgb(h):
@@ -59,47 +53,32 @@ def hexrgb(h):
 
 
 MARK = parse_mark((BRAND / "terrako-mark.svg").read_text(encoding="utf8"))
-CX, CY = 256.0, 318.0  # centre of the arcs (endpoints at y=318, symmetric about x=256)
+HORIZON_ROW = 28
 
 
-def half_annulus(r_out, r_in, n=720):
-    import math
+def render_mark(size):
+    """RGBA render of the mark at size x size (supersampled, so edges are antialiased).
 
-    outer = [(CX + r_out * math.cos(math.pi + math.pi * i / n), CY + r_out * math.sin(math.pi + math.pi * i / n)) for i in range(n + 1)]
-    inner = [(CX + r_in * math.cos(2 * math.pi - math.pi * i / n), CY + r_in * math.sin(2 * math.pi - math.pi * i / n)) for i in range(n + 1)]
-    return outer + inner
-
-
-def half_disc(r, n=720):
-    import math
-
-    return [(CX + r * math.cos(math.pi + math.pi * i / n), CY + r * math.sin(math.pi + math.pi * i / n)) for i in range(n + 1)]
-
-
-def render_mark(size, tile=True):
-    """RGBA render of the mark at size x size (supersampled, so edges are antialiased)."""
+    From 128 px the drawing is exact. Below that the gaps between pixels would blur, so the cells
+    are solid; up to 32 px the scatter is also left out, the horizon is two cells thick and the
+    tile is cropped to the drawing (the same variant as the favicon).
+    """
+    small = size <= 32
+    gap = 0.06 if size >= 128 else 0.0
     ss = 8 if size <= 256 else 4
     n = size * ss
-    k = n / 512.0
-    scale = lambda pts: [(x * k, y * k) for x, y in pts]
-    top, bottom = hexrgb(MARK["stops"][0][1]), hexrgb(MARK["stops"][-1][1])
-    grad = Image.linear_gradient("L").resize((n, n))
-    img = ImageChops.composite(Image.new("RGB", (n, n), bottom), Image.new("RGB", (n, n), top), grad)
-    layers = []  # (mask, colour)
-    for _, _, r, _, w, col in MARK["arcs"]:
-        m = Image.new("L", (n, n), 0)
-        ImageDraw.Draw(m).polygon(scale(half_annulus(r + w / 2, r - w / 2)), fill=255)
-        layers.append((m, col))
-    dome_r, dome_col = float(MARK["dome"][2]), MARK["dome"][4]
-    m = Image.new("L", (n, n), 0)
-    ImageDraw.Draw(m).polygon(scale(half_disc(dome_r)), fill=255)
-    bx, by, bw, bh, brx, bcol = float(MARK["bar"][0]), float(MARK["bar"][1]), float(MARK["bar"][2]), float(MARK["bar"][3]), float(MARK["bar"][4]), MARK["bar"][5]
-    ImageDraw.Draw(m).rounded_rectangle([bx * k, by * k, (bx + bw) * k - 1, (by + bh) * k - 1], radius=brx * k, fill=255)
-    layers.append((m, dome_col))
-    for mask, col in layers:
-        img.paste(Image.new("RGB", (n, n), hexrgb(col)), (0, 0), mask)
+    x0, span, rx = (2, 40, 9) if small else (0, 44, MARK["rx"])
+    k = n / span
+    img = Image.new("RGB", (n, n), hexrgb(MARK["tile"]))
+    draw = ImageDraw.Draw(img)
+    for colour, cells in MARK["layers"]:
+        if small:
+            cells = [c for c in cells if c[1] <= HORIZON_ROW] + [(c, r + 1) for c, r in cells if r == HORIZON_ROW]
+        for c, r in cells:
+            box = [round((c - x0 + gap) * k), round((r + gap) * k), round((c - x0 + 1 - gap) * k) - 1, round((r + 1 - gap) * k) - 1]
+            draw.rectangle(box, fill=hexrgb(colour))
     alpha = Image.new("L", (n, n), 0)
-    ImageDraw.Draw(alpha).rounded_rectangle([0, 0, n - 1, n - 1], radius=MARK["rx"] * k, fill=255)
+    ImageDraw.Draw(alpha).rounded_rectangle([0, 0, n - 1, n - 1], radius=rx * k, fill=255)
     out = img.resize((size, size), Image.LANCZOS)
     out.putalpha(alpha.resize((size, size), Image.LANCZOS))
     return out
@@ -256,13 +235,12 @@ def lockup(dark, w=991, h=300):
     tx = tx_tile + tile + 44
     ty = h / 2 + cap * sx / 2  # baseline
     path = polys_to_path(polys, sx, tx, ty)
-    # tile as an inline group scaled from the 512 viewBox; the gradient is the icon's own
+    # tile as an inline group scaled from the 44 x 44 grid
     mark = (BRAND / "terrako-mark.svg").read_text(encoding="utf8")
     inner = re.search(r"<svg[^>]*>(.*)</svg>", mark, re.S).group(1).strip()
-    inner = inner.replace('id="bg"', 'id="lk-bg"').replace("url(#bg)", "url(#lk-bg)").replace('id="t"', 'id="lk-t"').replace("url(#t)", "url(#lk-t)")
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="Terrako">\n'
-        f'<g transform="translate({tx_tile} {ty_tile}) scale({tile / 512:.5f})">{inner}</g>\n'
+        f'<g transform="translate({tx_tile} {ty_tile}) scale({tile / 44:.5f})">{inner}</g>\n'
         f'<path d="{path}" fill="{ink}"/>\n</svg>\n'
     )
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -297,7 +275,7 @@ def og_image():
     x, y = 504, 115
     og.paste(Image.new("RGB", (642, 402), hexrgb(GRAPHITE)), (x - 1, y - 1))
     og.paste(shot, (x, y))
-    og.quantize(128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(ROOT / "site/og.png", optimize=True)
+    og.quantize(256, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE).save(ROOT / "site/og.png", optimize=True)
 
 
 def main():
@@ -311,7 +289,7 @@ def main():
     for dark in (False, True):
         name = "dark" if dark else "light"
         svg, im = lockup(dark)
-        (BRAND / f"lockup-{name}.svg").write_text(svg, encoding="utf8")
+        (BRAND / f"lockup-{name}.svg").write_text(svg, encoding="utf8", newline="\n")
         im.save(BRAND / f"lockup-{name}.png", optimize=True)
     social_preview().save(BRAND / "social-preview.png", optimize=True)
     og_image()

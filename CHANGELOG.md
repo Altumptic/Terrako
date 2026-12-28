@@ -7,6 +7,8 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 ### Changed
 
 - 2026-12-28: Terrako stays supported. The notice of 27 December, that support would end on 31 December 2026, is withdrawn, and the supported-versions table in SECURITY.md has its earlier dates back. If support ever ends, it will be announced at least 90 days ahead.
+- New app icon: the Terrako mark is redrawn in pixels on a dark tile, in the app, the favicon, the Windows, macOS
+  and Linux icons and the lockups ([docs/BRAND.md](docs/BRAND.md)). Releases already published keep the old icon.
 
 ## 0.12.0 — 2026-12-23
 
