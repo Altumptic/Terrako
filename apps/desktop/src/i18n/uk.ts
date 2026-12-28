@@ -691,6 +691,7 @@ export const uk = {
   "about.unit.kb": "КБ",
   "about.unit.mb": "МБ",
   "about.warnings": "Що варто знати",
+  "about.warn.damaged": "Каталог {name} пошкоджений, тому його пропущено.",
   "about.details": "Докладніше про файл",
   "about.details.entry": "Точка входу",
   "about.details.entry.none": "немає",

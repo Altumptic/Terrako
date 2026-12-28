@@ -22,6 +22,13 @@ export function formatSize(n: number, units: SizeUnits, locale: string): string 
   return `${f(n / 1024 / 1024, 1)} ${units.mb}`;
 }
 
+/* ---------------------------------------------------------------- warnings */
+
+/** The directory name in the loader's fixed sentence about a damaged PE directory (loader/pe.rs), else null. */
+export function damagedDirectory(warning: string): string | null {
+  return /^The (export|import|resource|exception|certificate|base relocation|debug|TLS|load configuration|\.NET) directory is damaged and was skipped\.$/.exec(warning)?.[1] ?? null;
+}
+
 /* ---------------------------------------------------------------- functions */
 
 /** Automatic names given by the engine to functions nobody named (same rule as explain.ts; this file must stay import-free). */

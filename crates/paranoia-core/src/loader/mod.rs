@@ -7,6 +7,8 @@ pub(crate) mod gopclntab;
 mod macho;
 mod macho_bind;
 mod pe;
+#[cfg(test)]
+pub(crate) mod testpe;
 
 use crate::model::*;
 use crate::Error;

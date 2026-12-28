@@ -7,7 +7,7 @@ import { fmtAddr, useStore } from "../../store";
 import { AboutHeading } from "../overview/AboutHeading";
 import { Triage } from "../overview/Triage";
 import { EntropyChart } from "../overview/EntropyChart";
-import { ENTROPY_PACKED, accessWords, functionCounts, mainSections, protectionCount, protections, sectionAt, type SectionRow } from "../overview/logic";
+import { ENTROPY_PACKED, accessWords, damagedDirectory, functionCounts, mainSections, protectionCount, protections, sectionAt, type SectionRow } from "../overview/logic";
 import { useFormatSize } from "../overview/shared";
 import "../overview/overview.css";
 
@@ -104,11 +104,14 @@ export function OverviewView({ heading = true }: { heading?: boolean }) {
 
       {info.warnings.length > 0 && (
         <section className="ab-warn" aria-label={t("about.warnings")}>
-          {info.warnings.map((w) => (
-            <p key={w}>
-              <AlertTriangle size={14} aria-hidden="true" /> <span>{w}</span>
-            </p>
-          ))}
+          {info.warnings.map((w) => {
+            const damaged = damagedDirectory(w);
+            return (
+              <p key={w}>
+                <AlertTriangle size={14} aria-hidden="true" /> <span>{damaged ? t("about.warn.damaged", { name: damaged }) : w}</span>
+              </p>
+            );
+          })}
         </section>
       )}
 

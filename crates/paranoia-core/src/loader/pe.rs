@@ -1,3 +1,4 @@
+use goblin::pe::options::{ParseMode, ParseOptions};
 use goblin::pe::{self, PE};
 
 use super::{Loaded, MapRange, Seed};
@@ -17,7 +18,10 @@ const DLL_APPCONTAINER: u16 = 0x1000;
 const DLL_GUARD_CF: u16 = 0x4000;
 
 pub fn load(bytes: &[u8]) -> goblin::error::Result<Loaded> {
-    let pe = PE::parse(bytes)?;
+    // Permissive: a damaged directory (resources, certificates, debug, TLS, ...) is skipped instead
+    // of refusing the whole file, and `damaged_directories` names it. Resources are read by `parts`.
+    let options = ParseOptions::default().with_parse_mode(ParseMode::Permissive).with_parse_resources(false);
+    let pe = PE::parse_with_opts(bytes, &options)?;
     let mut out = Loaded::default();
 
     let machine = pe.header.coff_header.machine;
@@ -32,7 +36,8 @@ pub fn load(bytes: &[u8]) -> goblin::error::Result<Loaded> {
     out.image_base = pe.image_base;
     out.entry = if pe.entry != 0 { pe.image_base + pe.entry as u64 } else { 0 };
 
-    let is_dotnet = pe.clr_data.is_some();
+    // A damaged CLR header still means .NET: the directory entry says so.
+    let is_dotnet = pe.clr_data.is_some() || directory(&pe, DIR_CLR).is_some();
     out.kind = match (pe.is_lib, is_dotnet) {
         (true, true) => ".NET assembly (DLL)".into(),
         (false, true) => ".NET assembly (EXE)".into(),
@@ -244,6 +249,9 @@ pub fn load(bytes: &[u8]) -> goblin::error::Result<Loaded> {
             });
         }
     }
+    for name in damaged_directories(bytes, &pe) {
+        out.warnings.push(format!("The {name} directory is damaged and was skipped."));
+    }
     if is_dotnet {
         out.warnings.push(".NET assembly: native disassembly only covers the loader stub; IL decompilation is planned.".into());
     }
@@ -257,6 +265,85 @@ pub fn load(bytes: &[u8]) -> goblin::error::Result<Loaded> {
     }
 
     Ok(out)
+}
+
+const DIR_EXPORT: usize = 0;
+const DIR_IMPORT: usize = 1;
+const DIR_RESOURCE: usize = 2;
+const DIR_EXCEPTION: usize = 3;
+const DIR_CERTIFICATE: usize = 4;
+const DIR_RELOCATION: usize = 5;
+const DIR_DEBUG: usize = 6;
+const DIR_TLS: usize = 9;
+const DIR_LOAD_CONFIG: usize = 10;
+const DIR_CLR: usize = 14;
+
+/// Most import descriptors counted when checking the import directory.
+const MAX_IMPORT_DESCRIPTORS: usize = 4096;
+
+/// Data directory `i` as `(RVA, size)`, when the file declares one.
+fn directory(pe: &PE<'_>, i: usize) -> Option<(u32, u32)> {
+    let dirs = &pe.header.optional_header.as_ref()?.data_directories;
+    let (_, d) = dirs.data_directories.get(i).copied().flatten()?;
+    (d.virtual_address != 0 && d.size != 0).then_some((d.virtual_address, d.size))
+}
+
+/// The names of the declared directories that could not be read: goblin drops them in permissive
+/// mode, and a directory that does not point into the file holds nothing to read.
+fn damaged_directories(bytes: &[u8], pe: &PE<'_>) -> Vec<&'static str> {
+    let headers = pe.header.optional_header.as_ref().map_or(0, |o| o.windows_fields.size_of_headers);
+    // The file offset of a directory, when all of it lies in the file.
+    let offset = |rva: u32, size: u32| -> Option<usize> {
+        let at = rva_to_offset(&pe.sections, rva).or_else(|| (rva < headers).then_some(rva as usize))?;
+        (at.checked_add(size as usize)? <= bytes.len()).then_some(at)
+    };
+    let x64 = matches!(pe.header.coff_header.machine, pe::header::COFF_MACHINE_X86_64 | pe::header::COFF_MACHINE_ARM64);
+    let checks: [(usize, &'static str); 10] = [
+        (DIR_EXPORT, "export"),
+        (DIR_IMPORT, "import"),
+        (DIR_RESOURCE, "resource"),
+        (DIR_EXCEPTION, "exception"),
+        (DIR_CERTIFICATE, "certificate"),
+        (DIR_RELOCATION, "base relocation"),
+        (DIR_DEBUG, "debug"),
+        (DIR_TLS, "TLS"),
+        (DIR_LOAD_CONFIG, "load configuration"),
+        (DIR_CLR, ".NET"),
+    ];
+    checks
+        .into_iter()
+        .filter(|&(i, _)| {
+            let Some((rva, size)) = directory(pe, i) else { return false };
+            let ok = match i {
+                // The certificate table is at a file offset, not an RVA.
+                DIR_CERTIFICATE => !pe.certificates.is_empty(),
+                // The size of the export directory is not reliable, so only its start is checked.
+                DIR_EXPORT => offset(rva, 40).is_some() && pe.export_data.is_some(),
+                DIR_IMPORT => offset(rva, 20)
+                    .is_some_and(|at| pe.import_data.as_ref().map_or(0, |d| d.import_data.len()) >= import_descriptors(bytes, at)),
+                DIR_RESOURCE => offset(rva, 16).is_some(),
+                DIR_EXCEPTION => !x64 || offset(rva, size).is_some(),
+                DIR_RELOCATION => offset(rva, size).is_some(),
+                DIR_DEBUG => offset(rva, size).is_some() && pe.debug_data.is_some(),
+                DIR_TLS => offset(rva, 24).is_some() && pe.tls_data.is_some(),
+                DIR_LOAD_CONFIG => offset(rva, 4).is_some() && pe.load_config_data.is_some(),
+                _ => offset(rva, 72).is_some() && pe.clr_data.is_some(),
+            };
+            !ok
+        })
+        .map(|(_, name)| name)
+        .collect()
+}
+
+/// How many import descriptors the table at `at` declares, up to the terminating empty one.
+fn import_descriptors(bytes: &[u8], at: usize) -> usize {
+    let table = bytes.get(at..).unwrap_or(&[]);
+    table
+        .chunks_exact(20)
+        .take(MAX_IMPORT_DESCRIPTORS)
+        // A descriptor without a DLL name or an address table ends the list, as in the loader.
+        .take_while(|d| d[12..16] != [0; 4] && d[16..20] != [0; 4])
+        .count()
 }
 
 /// Most relocations read from one image; a large DLL has a few hundred thousand.
@@ -506,6 +593,113 @@ pub(crate) fn format_timestamp(ts: u32) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::testpe::{put32, TestPe, SECTION_RVA};
+
+    /// A file with one import and nothing damaged.
+    fn with_imports(is64: bool) -> TestPe {
+        let mut pe = TestPe { is64, ..TestPe::default() };
+        // Descriptor, empty descriptor, lookup table, address table, DLL name, hint/name.
+        let d = &mut pe.data;
+        put32(d, 0, SECTION_RVA + 0x40);
+        put32(d, 12, SECTION_RVA + 0x80);
+        put32(d, 16, SECTION_RVA + 0x60);
+        put32(d, 0x40, SECTION_RVA + 0x90);
+        put32(d, 0x60, SECTION_RVA + 0x90);
+        d[0x80..0x8d].copy_from_slice(b"KERNEL32.dll\0");
+        d[0x92..0x9e].copy_from_slice(b"ExitProcess\0");
+        pe.dirs[DIR_IMPORT] = (SECTION_RVA, 40);
+        pe
+    }
+
+    #[test]
+    fn a_sound_file_has_no_damage_warning() {
+        for is64 in [false, true] {
+            let out = load(&with_imports(is64).build()).unwrap();
+            assert_eq!(out.imports.len(), 1, "64-bit: {is64}");
+            assert_eq!(out.imports[0].name, "ExitProcess");
+            assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        }
+    }
+
+    /// Malware and cut files hit this: a directory that points nowhere must not stop the load.
+    #[test]
+    fn a_damaged_directory_is_skipped_with_a_warning() {
+        let names = [
+            (DIR_EXPORT, "export"),
+            (DIR_IMPORT, "import"),
+            (DIR_RESOURCE, "resource"),
+            (DIR_EXCEPTION, "exception"),
+            (DIR_CERTIFICATE, "certificate"),
+            (DIR_RELOCATION, "base relocation"),
+            (DIR_DEBUG, "debug"),
+            (DIR_TLS, "TLS"),
+            (DIR_LOAD_CONFIG, "load configuration"),
+            (DIR_CLR, ".NET"),
+        ];
+        for is64 in [false, true] {
+            for (i, name) in names {
+                if i == DIR_EXCEPTION && !is64 {
+                    continue; // x86 has no exception table
+                }
+                let mut pe = with_imports(is64);
+                pe.dirs[i] = (0x7fff_0000, 0x100);
+                let out = load(&pe.build()).unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert!(out.warnings.contains(&format!("The {name} directory is damaged and was skipped.")), "{name}: {:?}", out.warnings);
+                if i != DIR_IMPORT {
+                    assert_eq!(out.imports.len(), 1, "{name}");
+                }
+                if i == DIR_CLR {
+                    assert!(out.kind.contains(".NET"), "{}", out.kind);
+                }
+            }
+        }
+    }
+
+    /// One library of the import table is unreadable: the others stay and the warning says so.
+    #[test]
+    fn a_partly_damaged_import_table_is_reported() {
+        let mut pe = with_imports(true);
+        put32(&mut pe.data, 20 + 12, 0x7fff_0000);
+        put32(&mut pe.data, 20 + 16, 0x7fff_0000);
+        let out = load(&pe.build()).unwrap();
+        assert_eq!(out.imports.len(), 1);
+        assert!(out.warnings.contains(&"The import directory is damaged and was skipped.".to_string()), "{:?}", out.warnings);
+    }
+
+    /// Permissive parsing reaches code that strict parsing did not: random damage must not panic.
+    #[test]
+    fn randomly_damaged_directories_never_panic() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for round in 0..3000 {
+            let mut pe = with_imports(round % 2 == 0);
+            for _ in 0..1 + rand() % 4 {
+                let i = (rand() % 16) as usize;
+                let rva = match rand() % 4 {
+                    0 => rand() as u32,
+                    1 => SECTION_RVA + (rand() % 0x200) as u32,
+                    2 => (rand() % 0x400) as u32,
+                    _ => 0xffff_ffff - (rand() % 64) as u32,
+                };
+                pe.dirs[i] = (rva, if rand() % 2 == 0 { rand() as u32 } else { (rand() % 0x400) as u32 });
+            }
+            let mut f = pe.build();
+            for _ in 0..rand() % 40 {
+                let at = (rand() as usize) % f.len();
+                f[at] = rand() as u8;
+            }
+            if rand() % 8 == 0 {
+                f.truncate((rand() as usize) % f.len());
+            }
+            let _ = load(&f);
+        }
+    }
+
     fn record(name: &[u8; 8], value: u32, section: i16, typ: u16, class: u8, aux: u8) -> Vec<u8> {
         let mut r = Vec::new();
         r.extend_from_slice(name);

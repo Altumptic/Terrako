@@ -104,6 +104,17 @@ fn rejects_garbage() {
     assert!(Binary::load("x", b"\x7fELF\x02\x01\x01".to_vec()).is_err());
 }
 
+/// The file offset of a PE image's data directory array.
+fn pe_data_directories(bytes: &[u8]) -> Option<usize> {
+    if !bytes.starts_with(b"MZ") {
+        return None;
+    }
+    let pe = u32::from_le_bytes(bytes.get(0x3c..0x40)?.try_into().ok()?) as usize;
+    let optional = pe.checked_add(24)?;
+    let magic = bytes.get(optional..optional.checked_add(2)?)?;
+    Some(optional + if magic == [0x0b, 0x02] { 112 } else { 96 })
+}
+
 /// Hostile-input robustness: randomly corrupted samples must never panic.
 #[test]
 fn corrupted_inputs_do_not_panic() {
@@ -124,6 +135,17 @@ fn corrupted_inputs_do_not_panic() {
         for _ in 0..(rand() % 24 + 1) {
             let pos = if rand() % 2 == 0 { (rand() % 1024) as usize } else { (rand() as usize) % bytes.len() };
             bytes[pos] = rand() as u8;
+        }
+        // PE: point some data directories elsewhere (the loader skips the damaged ones).
+        if let Some(dirs) = pe_data_directories(&bytes) {
+            for _ in 0..rand() % 3 {
+                let at = dirs + (rand() % 16) as usize * 8;
+                if let Some(entry) = bytes.get_mut(at..at + 8) {
+                    let rva = if rand() % 2 == 0 { 0x7fff_0000 } else { rand() as u32 };
+                    entry[..4].copy_from_slice(&rva.to_le_bytes());
+                    entry[4..].copy_from_slice(&((rand() % 0x1_0000) as u32).to_le_bytes());
+                }
+            }
         }
         if rand() % 4 == 0 {
             bytes.truncate((rand() as usize) % bytes.len());

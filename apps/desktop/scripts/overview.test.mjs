@@ -26,6 +26,13 @@ test("protections: PE names, unknown names fall back to the engine's own name", 
   assert.deepEqual(list.map((p) => [p.id, p.tech]), [["aslr", "ASLR"], ["nx", "DEP"], ["cfg", "CFG"], ["unknown", "Mystery"]]);
 });
 
+test("damaged-directory warnings are recognised, so they can be shown in the reader's language", () => {
+  assert.equal(L.damagedDirectory("The load configuration directory is damaged and was skipped."), "load configuration");
+  assert.equal(L.damagedDirectory("The .NET directory is damaged and was skipped."), ".NET");
+  assert.equal(L.damagedDirectory(".NET assembly: native disassembly only covers the loader stub."), null);
+  assert.equal(L.damagedDirectory("The evil directory is damaged and was skipped."), null);
+});
+
 test("section kinds by well-known name, with permission-based fallback", () => {
   for (const [n, k] of [[".text", "code"], [".rodata", "rodata"], [".rdata", "rodata"], [".bss", "bss"], [".idata", "imports"], [".reloc", "reloc"], [".rsrc", "resources"], ["__text", "code"], [".rela.dyn", "reloc"], [".debug_info", "debug"]]) assert.equal(L.sectionKind(n), k, n);
   assert.equal(L.sectionKind(".weird"), null);

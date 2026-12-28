@@ -5,6 +5,7 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 ## Unreleased
 
 ### Fixed
+- A PE file with a broken export, import, resource, exception, certificate, relocation, debug, TLS, load configuration or .NET directory now opens, with a warning that names the broken part. Before, the whole file was refused as "malformed PE file"; malware and cut-off signed files hit this.
 - The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
 
 ## 0.12.0 — 2026-12-28

@@ -683,6 +683,7 @@ export const en: Record<Key, Entry> = {
   "about.unit.kb": "KB",
   "about.unit.mb": "MB",
   "about.warnings": "Worth knowing",
+  "about.warn.damaged": "The {name} directory is damaged and was skipped.",
   "about.details": "More about the file",
   "about.details.entry": "Entry point",
   "about.details.entry.none": "none",
