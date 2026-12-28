@@ -24,7 +24,7 @@ A candidate says what it is everywhere: the files, `--version`, About, the file 
 
 ## What is supported
 
-Only the **latest release** (and, while one is open, its release candidates) gets fixes, including security fixes. There is one maintainer; supporting older minors as well would mean fixes that nobody has time to test. If you need to stay on an older version, read the CHANGELOG between yours and the current one before upgrading, and see [SECURITY.md](../SECURITY.md) for how vulnerabilities are handled.
+Fixes, security fixes included, are made in the **latest release** only (and, while one is open, its release candidates); nothing is backported. There is one maintainer; fixing older minors as well would mean fixes that nobody has time to test. A version that [SECURITY.md](../SECURITY.md#supported-versions) lists with an end date is supported until that date: a flaw found in it is fixed in the latest release. If you need to stay on an older version, read the CHANGELOG between yours and the current one before upgrading, and see [SECURITY.md](../SECURITY.md) for how vulnerabilities are handled.
 
 Cadence: a minor release when a set of changes is ready and measured, not on a calendar. Patch releases as soon as a fix is verified. Dependency updates (Dependabot) land on `main` continuously and ship with the next release; a security advisory in a dependency we actually use triggers a patch release.
 
@@ -33,7 +33,13 @@ Cadence: a minor release when a set of changes is ready and measured, not on a c
 Everything below is checked by `node scripts/release.mjs check` (CI runs it on every push, and on a tag it also checks the tag against the files and the CHANGELOG).
 
 1. **Decide the version.** Patch if the change list is only fixes, otherwise the next minor.
-2. **Write the CHANGELOG.** Entries go under `## Unreleased` while you work, under *Added / Changed / Deprecated / Removed / Fixed / Security*. Say what the user sees, not what the code did. Put measured claims next to their measurement.
+2. **Write the CHANGELOG.** Entries go under `## Unreleased` while you work, under *Added / Changed / Deprecated / Removed / Fixed / Security*. Say what the user sees, not what the code did. Put measured claims next to their measurement. Every bullet under *Security* is one flaw, written as
+
+   ```
+   - **TERRAKO-2027-01** (Medium). Affected: 0.12.0 and earlier. Fixed: 0.13.0. What could happen.
+   ```
+
+   with a CVE or GHSA id instead when there is one (several ids are separated by commas), and `Affected: none released` for a flaw found before it shipped. The version after `Fixed:` is the section's own. A tag is refused otherwise. A dependency bump with no advisory id goes under *Changed*.
 3. **Bump.** `node scripts/release.mjs bump 0.10.0` sets the version in `Cargo.toml`, `Cargo.lock`, `apps/desktop/package.json` and its lockfile, and turns `Unreleased` into `## 0.10.0 — <today>`. Review `git diff`, run `cargo test --workspace` and `npm test` in `apps/desktop`, commit as `Release 0.10.0`, and push to `main`.
 4. **Check the release builds.** Run the *CI* workflow by hand on `main` (Actions → CI → Run workflow). It builds every CLI and desktop package, runs the launch and packaging smoke tests, and stops before publishing.
 5. **Release candidate.** Set the version (`node scripts/release.mjs bump 0.10.0-rc.1`), merge, then sign a tag on the commit (`git tag -s v0.10.0-rc.1 -m v0.10.0-rc.1`, see *Signed tags* below) and push the tag. The publish job builds, checksums, signs and attests the files and creates a **pre-release** with notes generated from the CHANGELOG. Install it on each platform you can. Every release has a candidate that was public for at least **14 days** (major), **7 days** (minor, `0.y.0` included) or **1 day** (patch).

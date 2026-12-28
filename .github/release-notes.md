@@ -4,7 +4,7 @@ Full list of changes: [CHANGELOG.md](https://github.com/Altumptic/Terrako/blob/{
 
 | | |
 | --- | --- |
-| Channel | Early (0.y.z): only the latest release is supported |
+| Channel | Early (0.y.z): fixes ship in the newest release; see SECURITY.md for supported versions |
 | PSB | PSB-C 1.1 (labels in [docs/PSB.md](https://github.com/Altumptic/Terrako/blob/{{tag}}/docs/PSB.md)) |
 | Version check | `paranoia --version` prints the version and the commit it was built from |
 | Stored formats | workspace and knowledge-base files carry a format number; a file from a newer version is refused, never rewritten |

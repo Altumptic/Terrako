@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseTag, sections, check, notes, versions, forbiddenWords, closeUnreleased, rcGate, newestRc, tagChanges, parseReleases, VERSION } from "./release.mjs";
+import { parseTag, sections, check, notes, versions, forbiddenWords, closeUnreleased, rcGate, newestRc, tagChanges, parseReleases, securityProblems, VERSION } from "./release.mjs";
 
 test("tags: release, candidate, and everything else", () => {
   assert.deepEqual(parseTag("v0.10.0"), { version: "0.10.0", rc: null, pre: false });
@@ -132,4 +132,40 @@ test("the changes between two tags are read from git", () => {
   }
   assert.equal(parseReleases('{"tag_name":"a"}\n{"tag_name":"b"}\n').length, 2);
   assert.equal(parseReleases('[{"tag_name":"a"}]').length, 1);
+});
+
+test("a security line needs an identifier, who is affected and the fixed version", () => {
+  const good = "### Security\n- **TERRAKO-2027-01** (Medium). Affected: 0.12.0 and earlier. Fixed: 0.13.0. A crash.\n" +
+    "- **GHSA-g3hv-75wg-m249, CVE-2027-12345** (Low). Affected: none released.\n  Fixed: 0.13.0. Wrapped\n  over lines.\n\n### Added\n- anything";
+  assert.deepEqual(securityProblems(good, "0.13.0"), []);
+  const line = (l) => securityProblems(`### Added\n- x\n\n### Security\n${l}\n`, "0.13.0");
+  for (const bad of [
+    "- A crash is fixed.",
+    "- **TERRAKO-2027-01** (Medium). Fixed: 0.13.0. A crash.",
+    "- **TERRAKO-2027-01** (Medium). Affected: 0.12.0. A crash.",
+    "- **TERRAKO-2027-01**. Affected: 0.12.0. Fixed: 0.13.0. A crash.",
+    "- **BUG-1** (Low). Affected: 0.12.0. Fixed: 0.13.0. A crash.",
+    "A paragraph about a fix.",
+  ]) {
+    assert.equal(line(bad).length, 1, bad);
+  }
+  assert.match(line("- **TERRAKO-2027-01** (Low). Affected: 0.12.0. Fixed: 0.12.1. A crash.").join(), /says "Fixed: 0\.12\.1"/);
+  assert.deepEqual(securityProblems("### Added\n- no security section", "0.13.0"), []);
+});
+
+test("the security lines of 0.12.0 are complete", () => {
+  const section = sections(readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8").replace(/\r\n/g, "\n")).find((s) => s.version === "0.12.0");
+  assert.match(section.body, /TERRAKO-2026-01/);
+  assert.deepEqual(securityProblems(section.body, "0.12.0"), []);
+});
+
+test("SECURITY.md never moves a published support date earlier", () => {
+  const security = readFileSync(new URL("../SECURITY.md", import.meta.url), "utf8");
+  // The dates published with 0.10.0, 0.11.0 and 0.12.0 (Strata VUL-4).
+  for (const [version, until] of [["0.11.0", "2027-01-27"], ["0.10.0", "2027-01-21"], ["0.9.0", "2027-01-19"]]) {
+    const row = security.split(/\r?\n/).find((l) => l.startsWith(`| ${version} |`));
+    const published = /until (\d{4}-\d{2}-\d{2})/.exec(row ?? "")?.[1];
+    assert.ok(published >= until, `${version}: ${row}`);
+  }
+  assert.match(security, /Acknowledgement within 72 hours/);
 });

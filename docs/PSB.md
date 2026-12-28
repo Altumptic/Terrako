@@ -10,7 +10,7 @@ Claim: **Built to Strata 1.1, class C, self-assessed on 2026-12-18**, with the e
 
 `PSB-C` · `EARLY` · `SIGNED` · `ATTESTED` · `SBOM` · `NO-TELEMETRY` · `LOCAL-FIRST` · `AUDIT:NONE` · `DISCLOSURE:OK`
 
-`EARLY` is the version label of a 0.y.z release: only the latest release is supported ([SECURITY.md](../SECURITY.md#supported-versions)). `SIGNED` means signed checksums: `SHA256SUMS` carries a Sigstore keyless signature whose identity is this repository's release workflow (see [VERIFY.md](VERIFY.md)). The Windows executables themselves are **not** Authenticode-signed yet (exception PSB-EX-1), and the macOS builds are ad-hoc signed rather than Developer ID-signed and notarised (exception PSB-EX-5).
+`EARLY` is the version label of a 0.y.z release: fixes ship in the newest release only ([SECURITY.md](../SECURITY.md#supported-versions)). `SIGNED` means signed checksums: `SHA256SUMS` carries a Sigstore keyless signature whose identity is this repository's release workflow (see [VERIFY.md](VERIFY.md)). The Windows executables themselves are **not** Authenticode-signed yet (exception PSB-EX-1), and the macOS builds are ad-hoc signed rather than Developer ID-signed and notarised (exception PSB-EX-5).
 
 ## 0. Principles
 
@@ -61,7 +61,8 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | Nothing is deleted | ✅ | A bad release is withdrawn with a notice |
 | The platform locks each release (1.2, REL-8) | ❌ | The publish job uploads to a draft, publishes it when complete and verifies the lock (`ci.yml`), but release immutability is not yet turned on in the repository settings. Releases already published will stay unlocked |
 | Support table with real dates | ✅ | [SECURITY.md](../SECURITY.md#supported-versions) |
-| Response targets (Critical 72 h / 7 days, High 7 / 30 days, Medium 90 days) | ✅ | [SECURITY.md](../SECURITY.md#what-you-can-expect) |
+| Response targets (acknowledgement 72 h; Critical 72 h / 7 days, High 7 / 30 days, Medium 90 days; exploited flaws 24 h / 72 h / 14 days) | ✅ | [SECURITY.md](../SECURITY.md#what-you-can-expect) |
+| Every security fix has an identifier, who is affected and the fixed version (1.2, VUL-3) | ✅ | `scripts/release.mjs check --tag` refuses a *Security* line without them |
 | Marketing words forbidden by the baseline ("military-grade", "unhackable", "100% anonymous", "AI-secured") | ✅ | Not used anywhere in the repository; checked by `scripts/release.mjs check` |
 
 ## 5. Hardened surfaces (desktop)

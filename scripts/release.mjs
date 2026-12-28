@@ -64,6 +64,30 @@ export function sections(changelog) {
   });
 }
 
+const FLAW_ID = "(?:CVE-\\d{4}-\\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}|TERRAKO-\\d{4}-\\d{2,})";
+const FLAW_LINE = new RegExp(`^- \\*\\*${FLAW_ID}(?:, ${FLAW_ID})*\\*\\* \\((?:Critical|High|Medium|Low)\\)\\. Affected: .+?\\. Fixed: (\\d+\\.\\d+\\.\\d+)\\. \\S`);
+
+/**
+ * No security fix is silent or anonymous (Strata VUL-3): everything under "### Security" is a
+ * bullet with an identifier, a severity, who is affected and the version that fixes it.
+ * `body` is one CHANGELOG section and `version` its X.Y.Z.
+ */
+export function securityProblems(body, version) {
+  const part = /^### Security[ \t]*$([\s\S]*?)(?=^### |(?![\s\S]))/m.exec(body)?.[1] ?? "";
+  const bullets = [];
+  for (const line of part.split("\n")) {
+    if (!line.trim()) continue;
+    if (/^\s+/.test(line) && bullets.length) bullets[bullets.length - 1] += ` ${line.trim()}`;
+    else bullets.push(line.trimEnd());
+  }
+  return bullets.flatMap((b) => {
+    const fixed = FLAW_LINE.exec(b)?.[1];
+    if (fixed === version) return [];
+    const why = fixed ? `says "Fixed: ${fixed}"` : 'is not "- **ID** (Severity). Affected: … . Fixed: X.Y.Z. Text"';
+    return [`CHANGELOG.md ${version}, Security: "${b.slice(0, 70)}…" ${why}`];
+  });
+}
+
 /** Problems that stop a release; an empty list means the files agree. */
 export function check({ tag } = {}) {
   const problems = [];
@@ -85,6 +109,7 @@ export function check({ tag } = {}) {
   if (tag) {
     if (!entry) problems.push(`CHANGELOG.md has no "## ${core(base)} — YYYY-MM-DD" section`);
     else if (!/^###? /m.test(entry.body) && !/^- /m.test(entry.body)) problems.push(`CHANGELOG.md section ${core(base)} is empty`);
+    else problems.push(...securityProblems(entry.body, core(base)));
     if (parsed && !parsed.pre && unreleased && /^- /m.test(unreleased.body)) {
       problems.push('CHANGELOG.md still lists entries under "Unreleased"; move them into the release section');
     }

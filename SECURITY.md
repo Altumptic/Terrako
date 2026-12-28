@@ -41,7 +41,7 @@ Out of scope: denial of service by load, social engineering, third-party service
 
 ## What you can expect
 
-Acknowledgement within 3 business days and a first assessment with a severity within 10 business days. After that the targets are:
+Acknowledgement within 72 hours (up to 3 business days over weekends and public holidays, and within 24 hours when you report that the flaw is being exploited), and a first assessment with a severity within 10 business days. After that the targets are:
 
 | Severity | Mitigation notice | Fixed release |
 | --- | --- | --- |
@@ -51,6 +51,8 @@ Acknowledgement within 3 business days and a first assessment with a severity wi
 | Low | | next release |
 
 These are targets, not guarantees; a missed one is stated in the release notes. Every security fix is named in the release notes with its identifier, who is affected and the fixed version: there are no silent security fixes. Public credit in the release notes if you want it. There is no paid bounty yet.
+
+**A flaw attackers already use.** We publish a warning, with what to do about it, within 24 hours of learning of it, details within 72 hours and a full account within 14 days of the fix, on the [product page](https://altumptic.com/products/terrako) and in this repository's [security advisories](https://github.com/Altumptic/Terrako/security/advisories). The warning carries four dates: when we learned of it, when we warned, when it was fixed and when the full account appeared.
 
 Good-faith research within the policy is covered by the safe harbor described at <https://altumptic.com/security>: test only your own accounts and data, stop as soon as you reach anyone else's, do not degrade a service, keep no more than you need to show the issue, and give reasonable time to fix before publishing.
 
@@ -75,4 +77,4 @@ No independent audit of any release has been done (`AUDIT:NONE`). Known limits a
 
 Dates are real; a change to this table is dated in the CHANGELOG.
 
-Terrako is in the Early channel (version 0.y.z): only the latest release receives security fixes (see [docs/RELEASING.md](docs/RELEASING.md) for versioning and why). A security fix ships as a patch release as soon as it is verified, with the advisory in the CHANGELOG. Releases are published at <https://github.com/Altumptic/Terrako/releases>; [docs/VERIFY.md](docs/VERIFY.md) shows how to check that a download is genuine.
+Terrako is in the Early channel (version 0.y.z): every fix, security fixes included, ships in a new release, and nothing is backported to an older one (see [docs/RELEASING.md](docs/RELEASING.md) for versioning and why). A version listed with an end date is supported until that date: a flaw found in it is fixed in the newest release, and you get the fix by updating. A date published here is never moved earlier. 0.12.0 and later are supported until the next release is out. A security fix ships as a patch release as soon as it is verified, with the advisory in the CHANGELOG. Releases are published at <https://github.com/Altumptic/Terrako/releases>; [docs/VERIFY.md](docs/VERIFY.md) shows how to check that a download is genuine.
