@@ -362,6 +362,30 @@ impl Server {
                 &read,
             ),
             tool(
+                "weaknesses",
+                "Weaknesses",
+                "Dangerous API call sites and missing binary protections, each with an address and evidence.",
+                json!({ "binary": bin }),
+                &[],
+                &read,
+            ),
+            tool(
+                "structure_map",
+                "Structure map",
+                "Call-graph structure map (user functions and import edges) as a Mermaid flowchart.",
+                json!({ "binary": bin }),
+                &[],
+                &read,
+            ),
+            tool(
+                "report",
+                "Report",
+                "Evidence-backed Markdown report (en or uk) combining identity, capabilities, weaknesses and structure map.",
+                json!({ "binary": bin, "lang": { "type": "string", "enum": ["en", "uk"] } }),
+                &[],
+                &read,
+            ),
+            tool(
                 "triage_summary",
                 "Triage summary",
                 "Structured first-screen triage: language/toolchain (Rust, Go, Rattle, C/C++), packer verdict, code breakdown, suspicious API clusters, top referenced strings and top user functions.",
@@ -632,6 +656,12 @@ impl Server {
             "export_idc" => Ok(self.pick(a)?.bin.export_idc()),
             "triage" => Ok(triage(&self.pick(a)?.bin, a)),
             "triage_summary" => Ok(triage_summary_text(&self.pick(a)?.bin)),
+            "weaknesses" => Ok(weaknesses_text(&self.pick(a)?.bin)),
+            "structure_map" => Ok(self.pick(a)?.bin.structure_map().mermaid),
+            "report" => {
+                let lang = a.get("lang").and_then(Value::as_str).unwrap_or("en");
+                Ok(self.pick(a)?.bin.report(lang))
+            }
             "list_types" => {
                 let b = &self.pick(a)?.bin;
                 let q = a.get("filter").and_then(Value::as_str).unwrap_or("");
@@ -988,6 +1018,25 @@ fn triage(b: &Binary, a: &Value) -> String {
 }
 
 /// Structured human-readable triage summary, routed through `Server::disclose`.
+fn weaknesses_text(b: &Binary) -> String {
+    let w = b.weaknesses();
+    if w.findings.is_empty() {
+        return "No dangerous call sites or missing protections found.".into();
+    }
+    let mut out =
+        format!("Weaknesses: {} total ({} high, {} medium, {} low)\n", w.summary.total, w.summary.high, w.summary.medium, w.summary.low);
+    for f in &w.findings {
+        let locs: Vec<String> = f
+            .evidence
+            .iter()
+            .take(5)
+            .filter_map(|e| e.address.map(|va| format!("{va:#x} ({})", e.function_name.as_deref().unwrap_or(&e.text))))
+            .collect();
+        out.push_str(&format!("- [{:?}] {}: {} [{}]\n", f.severity, f.title, f.reason, locs.join(", ")));
+    }
+    out
+}
+
 fn triage_summary_text(b: &Binary) -> String {
     let r = b.triage();
     let mut out = String::new();

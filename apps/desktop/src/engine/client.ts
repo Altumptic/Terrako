@@ -5,7 +5,7 @@
 
 import { isDefaultAnalysis, readAnalysisOptions, type AnalysisOptions } from "../analysisOptions";
 import type { AddressInfo, AnalysisStats, Annotations, BinaryInfo, CallGraph, Callee, CppClass, Frame, FunctionGraph, FileParts,
-  FunctionSummary, Hit, InsnPatch, Instruction, ItemKind, NameEntry, PdbReport, Pseudocode, SearchHit, SearchKind, SigReport, StringEntry, StructDef, Symbol, TriageReport, TypeHit, TypeLibrary, Xref } from "./types";
+  FunctionSummary, Hit, InsnPatch, Instruction, ItemKind, NameEntry, PdbReport, Pseudocode, SearchHit, SearchKind, SigReport, StringEntry, StructDef, StructureMap, Symbol, TriageReport, TypeHit, TypeLibrary, WeaknessReport, Xref } from "./types";
 import type { WorkerRequest, WorkerResponse } from "./wasm.worker";
 
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
@@ -408,6 +408,9 @@ export class Session {
   info = () => this.c<BinaryInfo>("info");
   triage = () => this.c<TriageReport>("triage");
   parts = () => this.c<FileParts>("parts");
+  weaknesses = () => this.c<WeaknessReport>("weaknesses");
+  structureMap = () => this.c<StructureMap>("structureMap");
+  report = (lang: "en" | "uk") => this.c<string>("report", { lang });
   stats = () => this.c<AnalysisStats>("stats");
   functions = () => this.c<FunctionSummary[]>("functions");
   symbols = () => this.c<Symbol[]>("symbols");

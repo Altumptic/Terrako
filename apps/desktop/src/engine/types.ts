@@ -429,6 +429,27 @@ export interface CppClass {
 
 export type SearchKind = "bytes" | "text" | "immediate";
 
+export interface WeaknessFinding {
+  id: string;
+  category: string;
+  severity: "high" | "medium" | "low";
+  title: string;
+  reason: string;
+  evidence: { kind: string; address: number | null; offset: number | null; function: number | null; function_name: string | null; text: string }[];
+}
+
+export interface WeaknessReport {
+  summary: { high: number; medium: number; low: number; total: number };
+  findings: WeaknessFinding[];
+}
+
+export interface StructureMap {
+  entry: number;
+  nodes: { address: number; name: string; kind: string; size: number; callers: number; callees: number }[];
+  edges: { from: number; from_name: string; to: number; to_name: string; to_import: boolean }[];
+  mermaid: string;
+}
+
 export interface Hit {
   address: number | null;
   offset: number;

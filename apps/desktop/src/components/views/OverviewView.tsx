@@ -7,6 +7,7 @@ import { fmtAddr, useStore } from "../../store";
 import { AboutHeading } from "../overview/AboutHeading";
 import { Triage } from "../overview/Triage";
 import { Parts } from "../overview/Parts";
+import { Weaknesses } from "../overview/Weaknesses";
 import { EntropyChart } from "../overview/EntropyChart";
 import { ENTROPY_PACKED, accessWords, damagedDirectory, functionCounts, mainSections, protectionCount, protections, sectionAt, type SectionRow } from "../overview/logic";
 import { useFormatSize } from "../overview/shared";
@@ -154,6 +155,8 @@ export function OverviewView({ heading = true }: { heading?: boolean }) {
       {triage && <Triage info={info} triage={triage} />}
 
       <Parts />
+
+      <Weaknesses />
 
       <section aria-labelledby="ab-sec-h" className="ab-secs">
         <h2 id="ab-sec-h" className="ab-h">

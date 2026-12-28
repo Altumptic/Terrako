@@ -1174,5 +1174,13 @@ export const en: Record<Key, Entry> = {
   "dlg.agent.reaNote": "REA is a separate open-source program by other people. npx downloads it from npm, and it needs Node.js 22.23, 24.22 or newer. It reads files itself, so the hide options above do not apply to what it reads.",
   "dlg.agent.ccTitle": "Command for Claude Code ({shell})",
   "dlg.agent.copied": "Configuration copied",
+  "about.weak.title": "Weaknesses and protections",
+  "about.weak.copyReport": "Copy report (Markdown)",
+  "about.weak.copied": "Report copied to clipboard",
+  "about.weak.none": "No dangerous call sites or missing protections found.",
+  "about.weak.colSev": "Severity",
+  "about.weak.colTitle": "Finding",
+  "about.weak.colWhere": "Address",
+  "about.weak.colWhy": "Why it matters",
   // @@end dialogs
 };

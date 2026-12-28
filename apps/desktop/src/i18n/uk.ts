@@ -1182,6 +1182,14 @@ export const uk = {
   "dlg.agent.reaNote": "REA — окрема відкрита програма інших авторів. npx завантажує її з npm, потрібен Node.js 22.23, 24.22 або новіший. Вона читає файли сама, тому приховування вище не діє на те, що читає вона.",
   "dlg.agent.ccTitle": "Команда для Claude Code ({shell})",
   "dlg.agent.copied": "Налаштування скопійовано",
+  "about.weak.title": "Вразливості та захисти",
+  "about.weak.copyReport": "Скопіювати звіт (Markdown)",
+  "about.weak.copied": "Звіт скопійовано в буфер",
+  "about.weak.none": "Небезпечних викликів або відсутніх захистів не виявлено.",
+  "about.weak.colSev": "Рівень",
+  "about.weak.colTitle": "Знахідка",
+  "about.weak.colWhere": "Адреса",
+  "about.weak.colWhy": "Чому це важливо",
   // @@end dialogs
 } satisfies Record<string, Entry>;
 
