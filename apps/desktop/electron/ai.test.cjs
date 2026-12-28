@@ -287,7 +287,6 @@ test("buildMessages supports triage task", () => {
   assert.match(msgs[1].content, /Toolchain: Rust/);
 });
 
-<<<<<<< HEAD
 test("a saved API key is never handed to another server", () => {
   const decrypt = (enc) => enc.replace("enc:", "");
   const encrypt = (k) => `enc:${k}`;
