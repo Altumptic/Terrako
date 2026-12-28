@@ -1182,5 +1182,9 @@ export const en: Record<Key, Entry> = {
   "about.weak.colTitle": "Finding",
   "about.weak.colWhere": "Address",
   "about.weak.colWhy": "Why it matters",
+  "about.weak.checkCve": "Check CVEs (OSV)",
+  "about.weak.cveChecking": "Checking OSV…",
+  "about.weak.cveNone": "No known OSV advisories found for listed modules.",
+  "about.weak.cveError": "OSV lookup failed.",
   // @@end dialogs
 };

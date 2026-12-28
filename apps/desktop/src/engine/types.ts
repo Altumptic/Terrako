@@ -450,6 +450,21 @@ export interface StructureMap {
   mermaid: string;
 }
 
+export interface ExternalFormatHint {
+  kind: string;
+  tool: string;
+  reason: string;
+}
+
+export interface HarLink {
+  url: string;
+  host: string;
+  matched_string: string;
+  string_address: number | null;
+  function: number | null;
+  function_name: string | null;
+}
+
 export interface Hit {
   address: number | null;
   offset: number;

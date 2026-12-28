@@ -5,7 +5,7 @@
 
 import { isDefaultAnalysis, readAnalysisOptions, type AnalysisOptions } from "../analysisOptions";
 import type { AddressInfo, AnalysisStats, Annotations, BinaryInfo, CallGraph, Callee, CppClass, Frame, FunctionGraph, FileParts,
-  FunctionSummary, Hit, InsnPatch, Instruction, ItemKind, NameEntry, PdbReport, Pseudocode, SearchHit, SearchKind, SigReport, StringEntry, StructDef, StructureMap, Symbol, TriageReport, TypeHit, TypeLibrary, WeaknessReport, Xref } from "./types";
+  FunctionSummary, HarLink, Hit, InsnPatch, Instruction, ItemKind, NameEntry, PdbReport, Pseudocode, SearchHit, SearchKind, SigReport, StringEntry, StructDef, StructureMap, Symbol, TriageReport, TypeHit, TypeLibrary, WeaknessReport, Xref, ExternalFormatHint } from "./types";
 import type { WorkerRequest, WorkerResponse } from "./wasm.worker";
 
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
@@ -257,6 +257,8 @@ export interface DesktopBridge {
   info(): Promise<{ version: string; engine: string; electron: string; platform: string; /** `process.arch` of the shell: x64, arm64, … */ arch: string }>;
   /** One request to GitHub's public release list, only when the user asks. Never downloads anything. */
   checkForUpdates(): Promise<UpdateResult>;
+  checkCves(libs: { name: string; version?: string; ecosystem?: string }[]): Promise<{ ok: boolean; error?: string; results: { name: string; version: string | null; vulns: { id: string; summary: string }[] }[] }>;
+  externalTools(): Promise<{ git: boolean; jadx: boolean; ilspycmd: boolean; diec: boolean; frida: boolean; sandbox: boolean }>;
   /** `process.platform` of the shell, available before the first paint. */
   platform: string;
   saveDialog(defaultName: string, filters: { name: string; extensions: string[] }[]): Promise<string | null>;
@@ -411,6 +413,8 @@ export class Session {
   weaknesses = () => this.c<WeaknessReport>("weaknesses");
   structureMap = () => this.c<StructureMap>("structureMap");
   report = (lang: "en" | "uk") => this.c<string>("report", { lang });
+  externalFormats = () => this.c<ExternalFormatHint[]>("externalFormats");
+  linkHar = (har: string) => this.c<HarLink[]>("linkHar", { har });
   stats = () => this.c<AnalysisStats>("stats");
   functions = () => this.c<FunctionSummary[]>("functions");
   symbols = () => this.c<Symbol[]>("symbols");

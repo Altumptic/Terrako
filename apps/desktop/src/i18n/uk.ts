@@ -1190,6 +1190,10 @@ export const uk = {
   "about.weak.colTitle": "Знахідка",
   "about.weak.colWhere": "Адреса",
   "about.weak.colWhy": "Чому це важливо",
+  "about.weak.checkCve": "Перевірити CVE (OSV)",
+  "about.weak.cveChecking": "Перевіряю OSV…",
+  "about.weak.cveNone": "Відомих вразливостей в OSV для виявлених модулів не знайдено.",
+  "about.weak.cveError": "Не вдалося виконати запит до OSV.",
   // @@end dialogs
 } satisfies Record<string, Entry>;
 
