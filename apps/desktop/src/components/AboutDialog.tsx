@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CREDITS, DESCRIPTION, LINKS, NAME_NOTE, REPORT_EMAIL, STANDARDS } from "../about";
 import { desktop } from "../engine/client";
 import { useT, type Key } from "../i18n";
 import { useStore } from "../store";
 import { StitchDivider } from "../stitch/Divider";
+import { rowsToSvg, sewQr } from "../stitch/sewnQr";
+import { sha256 } from "../stitch/sha256";
+import { WHITE_CLOTH } from "../stitch/svg";
 import { AppIcon } from "./Logo";
 import { useModal } from "./useModal";
 
@@ -23,6 +26,10 @@ export function AboutDialog() {
   const [tab, setTab] = useState<Tab>("about");
   const ref = useRef<HTMLDivElement>(null);
   useModal(ref, open);
+  const releasesQr = useMemo(() => {
+    const sewn = sewQr(LINKS.releases, "rhomb", sha256(LINKS.releases));
+    return sewn ? rowsToSvg(sewn.rows, WHITE_CLOTH, "about-releases-qr") : null;
+  }, []);
 
   useEffect(() => {
     if (open && desktop) desktop.info().then((i) => setElectron(i.electron)).catch(() => setElectron(null));
@@ -51,7 +58,7 @@ export function AboutDialog() {
           Terrako
         </h2>
         <div className="about-version mono">{t("about.version", { version: __APP_VERSION__ })} · {t("about.early")}</div>
-        <StitchDivider className="dialog-band" />
+        <StitchDivider kind="rhomb" className="dialog-band" />
         <div className="about-tabs" role="tablist" aria-label={t("about.tabs")}>
           {TABS.map((tb) => (
             <button key={tb.id} role="tab" aria-selected={tab === tb.id} className={`about-tab${tab === tb.id ? " on" : ""}`} onClick={() => setTab(tb.id)}>
@@ -95,6 +102,12 @@ export function AboutDialog() {
                 {link(LINKS.repo, "github.com/Altumptic/Terrako")} · {link(LINKS.changelog, t("about.link.changes"))} · {link(LINKS.roadmap, t("about.link.roadmap"))}
               </dd>
             </dl>
+            {releasesQr && (
+              <div className="sig">
+                <div dangerouslySetInnerHTML={{ __html: releasesQr }} className="about-qr" role="img" aria-label={t("about.qr.label")} />
+                <p className="muted small">{t("about.qr.note")}</p>
+              </div>
+            )}
           </div>
         )}
         {tab === "standards" && (

@@ -1,6 +1,7 @@
 import { Bookmark, MessageSquare } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 
+import { useAppearance } from "../appearance";
 import { desktop } from "../engine/client";
 import type { Xref } from "../engine/types";
 import { explainFunction, glossOf, isAutoName } from "../explain";
@@ -74,6 +75,14 @@ function FileColumn() {
     }
   };
   const copy = () => copyText(prints.map((p) => `${p.label}: ${p.value}`).join("\n"));
+  const [sigHidden, setSigHidden] = useState<boolean>(() => {
+    try { return localStorage.getItem("paranoia.sig.hidden") === "1"; } catch { return false; }
+  });
+  const toggleSig = () => {
+    const next = !sigHidden;
+    setSigHidden(next);
+    try { localStorage.setItem("paranoia.sig.hidden", next ? "1" : "0"); } catch { /* ignore */ }
+  };
 
   return (
     <>
@@ -127,6 +136,10 @@ function FileColumn() {
         <button className="btn sm" onClick={copy}>
           {t("common.copy")}
         </button>
+        <button className="btn sm" onClick={toggleSig}>
+          {t(sigHidden ? "sig.show" : "sig.hide")}
+        </button>
+        {!sigHidden && (
         <div className="sig">
           <FileSquare sha256={signed} size={160} label={t("sig.label")} />
           <p className="print-note">{t(file ? "sig.note.decoded" : "sig.note")}</p>
@@ -142,6 +155,7 @@ function FileColumn() {
             </button>
           </div>
         </div>
+        )}
       </section>
     </>
   );
@@ -190,6 +204,7 @@ function FunctionColumn({ facts }: { facts: Facts }) {
 
   // The assistant is optional: its button appears only when the desktop app has an endpoint set.
   const [ai, setAi] = useState<{ host: string; local: boolean } | null>(null);
+  const showInspectorAi = useAppearance((s) => s.prefs.showInspectorAi);
   const revision = useStore((s) => s.revision);
   useEffect(() => {
     if (!desktop) return;
@@ -240,8 +255,12 @@ function FunctionColumn({ facts }: { facts: Facts }) {
               </button>
             </div>
           )}
-          {ai && (
-            <button className="link-btn" onClick={() => useStore.getState().askAssistant("explain")} title={t(ai.local ? "panel.assistant.local" : "panel.assistant.remote", { host: ai.host })}>
+          {showInspectorAi && (
+            <button
+              className="btn sm"
+              onClick={() => (ai ? useStore.getState().askAssistant("explain") : useStore.getState().set("aiSettingsOpen", true))}
+              title={ai ? t(ai.local ? "panel.assistant.local" : "panel.assistant.remote", { host: ai.host }) : t("m.aiSettings")}
+            >
               {t("panel.assistant.ask")}
             </button>
           )}

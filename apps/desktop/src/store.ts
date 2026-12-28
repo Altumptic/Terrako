@@ -59,6 +59,7 @@ interface State {
   shortcutsOpen: boolean;
   learnOpen: boolean;
   agentTermOpen: boolean;
+  tourOpen: boolean;
   /** Help → Check for updates (desktop app only). */
   updateOpen: boolean;
   aiSettingsOpen: boolean;
@@ -230,6 +231,7 @@ export const useStore = create<State>((set, get) => ({
   shortcutsOpen: false,
   learnOpen: false,
   agentTermOpen: false,
+  tourOpen: false,
   updateOpen: false,
   aiSettingsOpen: false,
   agentConnectOpen: false,

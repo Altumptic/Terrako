@@ -36,6 +36,8 @@ export interface Prefs {
   showBytesDefault: boolean;
   /** Syntax colour preset for disassembly and pseudocode. */
   codeColours: CodeColourPreset;
+  /** Show the "Ask AI" button in the right Inspector panel. */
+  showInspectorAi: boolean;
 }
 
 export const DEFAULTS: Prefs = {
@@ -48,6 +50,7 @@ export const DEFAULTS: Prefs = {
   defaultPseudoMode: "cssa",
   showBytesDefault: false,
   codeColours: "theme",
+  showInspectorAi: true,
 };
 export const CODE_SIZES = [11, 12, 13, 14, 16, 18, 20] as const;
 export const SCALES = [0.85, 1, 1.15, 1.3, 1.4] as const;
@@ -64,7 +67,8 @@ export function readPrefs(): Prefs {
     const showBytesDefault = v.showBytesDefault === true;
     const codeColours: CodeColourPreset =
       v.codeColours === "warm" || v.codeColours === "cool" || v.codeColours === "contrast" ? v.codeColours : "theme";
-    return { scale, reduceMotion: v.reduceMotion === true, codeSize, highContrast, lang, defaultTab, defaultPseudoMode, showBytesDefault, codeColours };
+    const showInspectorAi = v.showInspectorAi !== false;
+    return { scale, reduceMotion: v.reduceMotion === true, codeSize, highContrast, lang, defaultTab, defaultPseudoMode, showBytesDefault, codeColours, showInspectorAi };
   } catch {
     return DEFAULTS;
   }

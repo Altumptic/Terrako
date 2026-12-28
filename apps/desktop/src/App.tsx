@@ -9,6 +9,7 @@ import { ProfileDialog } from "./components/ProfileDialog";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { LearnDialog } from "./components/LearnDialog";
 import { AgentTerminalDialog } from "./components/AgentTerminalDialog";
+import { SpotlightTour } from "./components/SpotlightTour";
 import { BatchNameDialog } from "./components/BatchNameDialog";
 import { RawOpenDialog } from "./components/RawOpenDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
@@ -220,6 +221,7 @@ export function App() {
       <ShortcutsDialog />
       <LearnDialog />
       <AgentTerminalDialog />
+      <SpotlightTour />
       <UpdateDialog />
       <RawOpenDialog />
       <BatchNameDialog />

@@ -288,6 +288,7 @@ export function useMenus(): MenuGroup[] {
         items: [
           { label: t("m.shortcuts"), run: () => st().set("shortcutsOpen", true) },
           { label: t("m.learn"), run: () => st().set("learnOpen", true) },
+          { label: t("m.tour"), run: () => st().set("tourOpen", true) },
           { label: t("m.welcomeAgain"), disabled: !noFile, run: () => useIntro.getState().replay() },
           { label: t("m.docs"), run: () => openLink(LINKS.docs) },
           { label: t("m.standards"), run: () => openLink(LINKS.standards) },

@@ -2,6 +2,7 @@ import { AlertTriangle, Check, Copy, Plug, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { desktop, type AgentStatus } from "../engine/client";
+import { LINKS } from "../about";
 import { claudeCodeCommand, nextCliPath, reaCommands, type Shell } from "../agentSnippets";
 import { useT } from "../i18n";
 import { useStore } from "../store";
@@ -243,6 +244,22 @@ export function AgentConnectDialog() {
           <div className="agent-stack">
             <p className="muted small">{t("dlg.agent.reaNote")}</p>
             <SnippetBlock id="rea" title={t("dlg.agent.reaTitle", { shell: shellName })} code={reaSnippet} copied={copied} onCopy={copyText} />
+            <div className="agent-snippet">
+              <div className="agent-snippet-head">
+                <span className="small muted">{t("dlg.agent.extTitle")}</span>
+              </div>
+              <ul className="plain-list small">
+                <li>
+                  <a href={LINKS.rea} target="_blank" rel="noreferrer">REA</a> — {t("dlg.agent.ext.rea")}
+                </li>
+                <li>
+                  <a href={LINKS.reverseapi} target="_blank" rel="noreferrer">ReverseAPI.dev</a> — {t("dlg.agent.ext.reverseapi")}
+                </li>
+                <li>
+                  <a href={LINKS.bloodbrowser} target="_blank" rel="noreferrer">{t("dlg.agent.ext.bloodbrowserName")}</a> — {t("dlg.agent.ext.bloodbrowser")}
+                </li>
+              </ul>
+            </div>
           </div>
         )}
         {tab === "claude-code" && (

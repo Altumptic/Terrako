@@ -16,7 +16,7 @@ function isAppPage(url, app) {
 }
 
 /** Links the app may hand to the system browser. Everything else is dropped. */
-const EXTERNAL_HOSTS = new Set(["github.com", "altumptic.com", "www.altumptic.com"]);
+const EXTERNAL_HOSTS = new Set(["github.com", "altumptic.com", "www.altumptic.com", "reverseapi.dev", "bloodbrowser.context.dev"]);
 
 function externalAllowed(url) {
   let u;

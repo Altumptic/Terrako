@@ -1314,12 +1314,14 @@
 }
 .plain-row {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  column-gap: 10px;
+  row-gap: 2px;
   width: 100%;
-  min-height: 34px;
-  padding: 0;
+  min-height: 32px;
+  padding: 3px 0;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -1348,9 +1350,12 @@
   font-weight: 500;
 }
 .plain-note {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--text-2);
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
 }
 .plain-addr {
   flex: none;

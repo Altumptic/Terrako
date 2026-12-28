@@ -34,6 +34,7 @@ export function PreferencesDialog() {
   const [analysis, setAnalysis] = useState<AnalysisOptions>(readAnalysisOptions);
   const [profiles, setProfiles] = useState<PrefProfile[]>(readProfiles);
   const [profileName, setProfileName] = useState("");
+  const [tab, setTab] = useState<"look" | "analysis" | "ai" | "profiles">("look");
   useModal(ref, open);
 
   useEffect(() => {
@@ -68,8 +69,15 @@ export function PreferencesDialog() {
         <h2 className="modal-title" id="prefs-title">
           {t("dlg.prefs.title")}
         </h2>
-        <StitchDivider className="dialog-band" />
-        <h3 className="pref-section">{t("dlg.prefs.look")}</h3>
+        <StitchDivider kind="star" className="dialog-band" />
+        <div className="about-tabs" role="tablist" aria-label={t("dlg.prefs.title")}>
+          <button role="tab" aria-selected={tab === "look"} className={`about-tab${tab === "look" ? " on" : ""}`} onClick={() => setTab("look")}>{t("dlg.prefs.look")}</button>
+          <button role="tab" aria-selected={tab === "analysis"} className={`about-tab${tab === "analysis" ? " on" : ""}`} onClick={() => setTab("analysis")}>{t("dlg.prefs.analysis")}</button>
+          <button role="tab" aria-selected={tab === "ai"} className={`about-tab${tab === "ai" ? " on" : ""}`} onClick={() => setTab("ai")}>{t("dlg.prefs.agents")}</button>
+          <button role="tab" aria-selected={tab === "profiles"} className={`about-tab${tab === "profiles" ? " on" : ""}`} onClick={() => setTab("profiles")}>{t("dlg.prefs.profiles")}</button>
+        </div>
+        {tab === "look" && (
+          <>
         <div className="pref-row">
           <label id="pref-lang">{t("pref.language")}</label>
           <div className="pref-seg" role="radiogroup" aria-labelledby="pref-lang">
@@ -148,6 +156,9 @@ export function PreferencesDialog() {
             ))}
           </div>
         </div>
+          </>
+        )}
+        {tab === "profiles" && (
         <div className="pref-row">
           <label htmlFor="pref-profile-name">{t("dlg.prefs.profiles")}</label>
           <div className="pref-buttons">
@@ -181,8 +192,9 @@ export function PreferencesDialog() {
             ))}
           </div>
         </div>
-        <StitchDivider className="dialog-band" />
-        <h3 className="pref-section">{t("dlg.prefs.analysis")}</h3>
+        )}
+        {tab === "analysis" && (
+          <>
         <div className="pref-row">
           <label htmlFor="pref-gapScan">{t("dlg.prefs.gapScan")}</label>
           <input id="pref-gapScan" type="checkbox" checked={analysis.gapScan} onChange={(e) => tune({ ...analysis, gapScan: e.target.checked })} />
@@ -225,21 +237,27 @@ export function PreferencesDialog() {
             </div>
           </div>
         )}
-        {desktop && (
+          </>
+        )}
+        {tab === "ai" && (
           <>
-            <StitchDivider className="dialog-band" />
-            <h3 className="pref-section">{t("dlg.prefs.agents")}</h3>
-            <div className="pref-buttons">
-              <button type="button" className="btn sm" onClick={() => openInstead("aiSettingsOpen")}>
-                {t("m.aiSettings")}
-              </button>
-              <button type="button" className="btn sm" onClick={() => openInstead("agentConnectOpen")}>
-                {t("m.aiConnect")}
-              </button>
-              <button type="button" className="btn sm" onClick={() => openInstead("ledgerOpen")}>
-                {t("m.aiLedger")}
-              </button>
+            <div className="pref-row">
+              <label htmlFor="pref-insp-ai">{t("dlg.prefs.showInspectorAi")}</label>
+              <input id="pref-insp-ai" type="checkbox" checked={prefs.showInspectorAi} onChange={(e) => change({ showInspectorAi: e.target.checked })} />
             </div>
+            {desktop && (
+              <div className="pref-buttons">
+                <button type="button" className="btn sm" onClick={() => openInstead("aiSettingsOpen")}>
+                  {t("m.aiSettings")}
+                </button>
+                <button type="button" className="btn sm" onClick={() => openInstead("agentConnectOpen")}>
+                  {t("m.aiConnect")}
+                </button>
+                <button type="button" className="btn sm" onClick={() => openInstead("ledgerOpen")}>
+                  {t("m.aiLedger")}
+                </button>
+              </div>
+            )}
           </>
         )}
         <p className="muted small">{t("dlg.prefs.note")}</p>

@@ -55,7 +55,7 @@ export function LearnDialog() {
         <h2 className="modal-title" id="learn-title">
           {t("dlg.learn.title")}
         </h2>
-        <StitchDivider className="dialog-band" />
+        <StitchDivider kind="wave" className="dialog-band" />
         <div className="pref-seg" role="tablist">
           <button role="tab" aria-selected={tab === "tour"} className={`pref-seg-btn${tab === "tour" ? " on" : ""}`} onClick={() => setTab("tour")}>
             {t("dlg.learn.tabTour")}

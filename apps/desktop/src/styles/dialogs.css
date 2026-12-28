@@ -129,6 +129,48 @@
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-md);
 }
+.pref-row input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line-2);
+  background: var(--bg-panel);
+  position: relative;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.pref-row input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--text-2);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+.pref-row input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.pref-row input[type="checkbox"]:checked::after {
+  transform: translateX(18px);
+  background: var(--bg-panel);
+}
+.pref-row input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.about-qr svg {
+  width: 132px;
+  height: 132px;
+  display: block;
+  border: 1px solid var(--line-2);
+}
 /* Preference choices: a segment that may wrap (nothing is clipped). The chosen one is filled and underlined, so
    the state does not rest on a fill difference. */
 .pref-seg {

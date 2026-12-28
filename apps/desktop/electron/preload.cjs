@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("paranoia", {
   fridaTrace: (filePath, apis) => ipcRenderer.invoke("frida:trace", filePath, apis),
   agentTerm: {
     start: (cmd) => ipcRenderer.invoke("agent:start", cmd),
+    prompt: (cmd, text) => ipcRenderer.invoke("agent:prompt", cmd, text),
     write: (text) => ipcRenderer.invoke("agent:write", text),
     stop: () => ipcRenderer.invoke("agent:stop"),
     on: (cb) => {

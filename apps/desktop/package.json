@@ -45,7 +45,7 @@
   "build": {
     "appId": "app.paranoia.desktop",
     "publish": null,
-    "productName": "Paranoia",
+    "productName": "Terrako",
     "copyright": "Copyright © 2026 Terrako contributors",
     "directories": {
       "output": "out",
@@ -79,7 +79,7 @@
         ".exe"
       ],
       "signtoolOptions": {
-        "publisherName": "Paranoia contributors",
+        "publisherName": "Terrako contributors",
         "signingHashAlgorithms": [
           "sha256"
         ],

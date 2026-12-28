@@ -743,6 +743,26 @@ handle("agent:write", (_e, text) => {
   activeAgentTerm.write(text);
   return true;
 });
+handle("agent:prompt", (_e, cmd, prompt) => {
+  if (!agentTerminal.isAiCli(cmd)) return { ok: false, error: "Unsupported AI CLI." };
+  const text = typeof prompt === "string" ? prompt.trim() : "";
+  if (!text) return { ok: false, error: "Empty prompt." };
+  if (activeAgentTerm) {
+    try { activeAgentTerm.stop(); } catch { /* ignore */ }
+    activeAgentTerm = null;
+  }
+  activeAgentTerm = agentTerminal.runAgentPrompt(
+    cmd,
+    text,
+    app.getPath("home"),
+    (chunk) => win?.webContents.send("agent:data", chunk),
+    (code) => {
+      activeAgentTerm = null;
+      win?.webContents.send("agent:exit", code);
+    },
+  );
+  return { ok: true };
+});
 handle("agent:stop", () => {
   if (activeAgentTerm) {
     try { activeAgentTerm.stop(); } catch { /* ignore */ }

@@ -269,6 +269,7 @@ export interface DesktopBridge {
   fridaTrace(filePath: string, apis?: string[]): Promise<{ ok: boolean; error?: string; output?: string }>;
   agentTerm: {
     start(cmd: string): Promise<{ ok: boolean; error?: string }>;
+    prompt(cmd: string, text: string): Promise<{ ok: boolean; error?: string }>;
     write(text: string): Promise<boolean>;
     stop(): Promise<boolean>;
     on(cb: (ev: "data" | "exit", payload: unknown) => void): () => void;

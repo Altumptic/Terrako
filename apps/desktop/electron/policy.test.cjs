@@ -21,6 +21,8 @@ test("only the app's own page is trusted", () => {
 test("external links are limited to a few https hosts", () => {
   assert.ok(policy.externalAllowed("https://github.com/Altumptic/Terrako"));
   assert.ok(policy.externalAllowed("https://altumptic.com/security"));
+  assert.ok(policy.externalAllowed("https://reverseapi.dev/"));
+  assert.ok(policy.externalAllowed("https://bloodbrowser.context.dev/"));
   for (const u of [
     "http://github.com/",
     "https://github.com.evil.com/",
