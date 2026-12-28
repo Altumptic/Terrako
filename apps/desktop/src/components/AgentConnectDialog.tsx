@@ -89,7 +89,7 @@ export function AgentConnectDialog() {
   if (useWorkspace) mcpArgs.push("--workspace");
   if (allowWrites) mcpArgs.push("--allow-writes");
 
-  const reaSnippet = reaCommands(shell, cliPath, currentPath ?? `${rootDir}${sep}${isWin ? "sample.exe" : "sample"}`);
+  const reaSnippet = reaCommands(shell, cliPath, currentPath ?? `${rootDir}${sep}${isWin ? "sample.exe" : "sample"}`, mcpArgs);
 
   const claudeCodeSnippet = claudeCodeCommand(shell, cliPath, mcpArgs);
 
@@ -240,13 +240,10 @@ export function AgentConnectDialog() {
         </div>
 
         {tab === "rea" && (
-          <SnippetBlock
-            id="rea"
-            title={t("dlg.agent.reaTitle", { shell: shellName })}
-            code={reaSnippet}
-            copied={copied}
-            onCopy={copyText}
-          />
+          <div className="agent-stack">
+            <p className="muted small">{t("dlg.agent.reaNote")}</p>
+            <SnippetBlock id="rea" title={t("dlg.agent.reaTitle", { shell: shellName })} code={reaSnippet} copied={copied} onCopy={copyText} />
+          </div>
         )}
         {tab === "claude-code" && (
           <SnippetBlock id="claude-code" title={t("dlg.agent.ccTitle", { shell: shellName })} code={claudeCodeSnippet} copied={copied} onCopy={copyText} />

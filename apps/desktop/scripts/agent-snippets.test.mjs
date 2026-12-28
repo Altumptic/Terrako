@@ -54,14 +54,17 @@ test("PowerShell reads every quoted word back unchanged", (t) => {
 });
 
 test("PowerShell query lines use the call operator; bash lines do not", () => {
-  const ps = S.reaCommands("powershell", "C:\\Program Files\\Terrako\\paranoia.exe", "C:\\s\\a$(calc).exe");
+  const ps = S.reaCommands("powershell", "C:\\Program Files\\Terrako\\paranoia.exe", "C:\\s\\a$(calc).exe", ["mcp", "--root", "C:\\s"]);
   const queries = ps.split("\n").filter((l) => l.includes(" query "));
   assert.equal(queries.length, 6);
   for (const l of queries) assert.ok(l.startsWith("& 'C:\\Program Files\\Terrako\\paranoia.exe' query 'C:\\s\\a$(calc).exe' "), l);
-  assert.ok(ps.includes("$env:REA_PARANOIA_COMMAND = 'C:\\Program Files\\Terrako\\paranoia.exe'"));
-  const sh = S.reaCommands("bash", "/opt/a b/paranoia", "/tmp/x;id/s");
+  assert.ok(ps.includes("claude mcp add rea '--' cmd /c npx -y 'rea-agents@7.2.0' mcp"), ps);
+  const sh = S.reaCommands("bash", "/opt/a b/paranoia", "/tmp/x;id/s", ["mcp", "--root", "/tmp/x;id"]);
   assert.ok(sh.includes("\n'/opt/a b/paranoia' query '/tmp/x;id/s' info"));
-  assert.ok(sh.includes("export REA_PARANOIA_COMMAND='/opt/a b/paranoia'"));
+  assert.ok(sh.startsWith("claude mcp add paranoia -- '/opt/a b/paranoia' mcp --root '/tmp/x;id'\n"), sh);
+  assert.ok(sh.includes("claude mcp add rea -- npx -y rea-agents@7.2.0 mcp"), sh);
+  // The published REA has no Terrako provider: asking for one makes every native analysis fail.
+  assert.ok(!/REA_ANALYSIS_PROVIDER|REA_PARANOIA/.test(ps + sh));
 });
 
 test("Claude Code command quotes the root folder", () => {

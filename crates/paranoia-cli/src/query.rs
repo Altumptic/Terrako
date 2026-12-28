@@ -1,5 +1,5 @@
-//! `paranoia query`: stable, machine-readable answers for other tools (the REA
-//! provider uses it). Every answer is one JSON object:
+//! `paranoia query`: stable, machine-readable answers for other tools. Every
+//! answer is one JSON object:
 //!
 //! ```json
 //! {"format":"paranoia-query/1","file":{"sha256":"…","name":"…","format":"pe","arch":"x86_64","bits":64,"entry":"0x401000"},"result":…}

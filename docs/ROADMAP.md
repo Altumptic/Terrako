@@ -51,6 +51,7 @@ The same list in Ukrainian: [ROADMAP.uk.md](ROADMAP.uk.md). Components reused in
 | ⏳ | An outside agent works in the open app (MCP) | A rename made by the agent appears in the app and can be undone |
 | ⏳ | A terminal for `claude`, `codex` and others | It opens on the three systems, off until turned on, already pointed at Terrako's MCP server |
 | 🟡 | Changes only with a yes, undo, a ledger of what was sent | A test hides an instruction in a sample and nothing changes |
+| 🟡 | [REA](https://github.com/morluto/rea) beside Terrako for what Terrako does not read: JavaScript and Electron apps, websites, .NET, Android, recorded traffic. The dialog adds it for an outside agent | The assistant in the app can use it too, with a yes before it starts |
 
 ### 4. Understanding a program
 

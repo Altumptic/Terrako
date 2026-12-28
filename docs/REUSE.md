@@ -23,6 +23,7 @@ What the [roadmap](ROADMAP.md) takes from others instead of writing it. Licences
 | [ILSpy](https://github.com/icsharpcode/ILSpy) | .NET | MIT | External | Needs .NET |
 | [FLOSS](https://github.com/mandiant/flare-floss) | Obfuscated strings | Apache-2.0 | External | Slow |
 | [mitmproxy](https://github.com/mitmproxy/mitmproxy) | Recording traffic | MIT | External | Its certificate is installed by the user, never by us |
+| [REA](https://github.com/morluto/rea) | JavaScript, web, .NET, Android and recorded traffic, for the agent or the assistant | MIT | External, installed by the user or fetched by `npx` | 200 MB; needs Node.js 22.23, 24.22 or newer; reads files itself, outside Terrako's redaction. It has no Terrako provider: one exists only in an old fork |
 | [reverse-api-engineer](https://github.com/kalil0321/reverse-api-engineer) | Traffic to API client, driven by an agent | MIT | External | Captured pages and requests go to the model the user chose; Windows is best effort |
 | [Playwright MCP](https://github.com/microsoft/playwright-mcp), [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) | A browser for the agent | Apache-2.0, BSD-3-Clause | External | chrome-devtools-mcp collects usage statistics unless switched off |
 

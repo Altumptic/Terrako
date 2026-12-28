@@ -4,6 +4,9 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+### Fixed
+- The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
+
 ## 0.12.0 — 2026-12-28
 
 **Update to this release: it has the security fixes below, which 0.11.0 does not have.**

@@ -1115,7 +1115,7 @@ export const en: Record<Key, Entry> = {
   "dlg.agent.cliMissing": "Command line not found: download it from the releases page and set the path",
   "dlg.agent.cliTyped": "Using the path you typed (not checked)",
   "dlg.agent.reaFound": "REA found",
-  "dlg.agent.reaMissing": "REA not found",
+  "dlg.agent.reaMissing": "REA not installed: npx fetches it on first use",
   "dlg.agent.refresh": "Look for the command line again",
   "dlg.agent.exe": "Path to the paranoia command",
   "dlg.agent.root": "Folder the agent may read",
@@ -1128,7 +1128,8 @@ export const en: Record<Key, Entry> = {
   "dlg.agent.writesWarn": "The agent will be able to rename functions and change comments, prototypes and variable types. Leave this off for files you do not trust.",
   "dlg.agent.ledgerNote": "The agent's ledger is separate from the assistant's and holds the text of every answer given to the agent: {file}",
   "dlg.agent.clients": "Agent programs",
-  "dlg.agent.reaTitle": "REA settings and example queries ({shell})",
+  "dlg.agent.reaTitle": "Add REA beside Terrako, for Claude Code ({shell})",
+  "dlg.agent.reaNote": "REA is a separate open-source program by other people. npx downloads it from npm, and it needs Node.js 22.23, 24.22 or newer. It reads files itself, so the hide options above do not apply to what it reads.",
   "dlg.agent.ccTitle": "Command for Claude Code ({shell})",
   "dlg.agent.copied": "Configuration copied",
   // @@end dialogs

@@ -1123,7 +1123,7 @@ export const uk = {
   "dlg.agent.cliMissing": "Командний рядок не знайдено: завантажте його зі сторінки випусків і вкажіть шлях",
   "dlg.agent.cliTyped": "Використовується введений вами шлях (не перевірено)",
   "dlg.agent.reaFound": "REA знайдено",
-  "dlg.agent.reaMissing": "REA не знайдено",
+  "dlg.agent.reaMissing": "REA не встановлено: npx завантажить його під час першого запуску",
   "dlg.agent.refresh": "Перевірити ще раз, чи є командний рядок",
   "dlg.agent.exe": "Шлях до команди paranoia",
   "dlg.agent.root": "Тека, яку може читати агент",
@@ -1136,7 +1136,8 @@ export const uk = {
   "dlg.agent.writesWarn": "Агент зможе перейменовувати функції, змінювати коментарі, прототипи й типи змінних. Не вмикайте для файлів, яким не довіряєте.",
   "dlg.agent.ledgerNote": "Журнал агента ведеться окремо від журналу помічника й містить текст кожної відповіді агентові: {file}",
   "dlg.agent.clients": "Програми-агенти",
-  "dlg.agent.reaTitle": "Налаштування REA і приклади запитів ({shell})",
+  "dlg.agent.reaTitle": "Додати REA поруч із Terrako, для Claude Code ({shell})",
+  "dlg.agent.reaNote": "REA — окрема відкрита програма інших авторів. npx завантажує її з npm, потрібен Node.js 22.23, 24.22 або новіший. Вона читає файли сама, тому приховування вище не діє на те, що читає вона.",
   "dlg.agent.ccTitle": "Команда для Claude Code ({shell})",
   "dlg.agent.copied": "Налаштування скопійовано",
   // @@end dialogs
