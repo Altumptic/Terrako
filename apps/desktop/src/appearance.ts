@@ -6,14 +6,36 @@
  */
 import { create } from "zustand";
 
-import { applyPrefs, contrastMedia, readPrefs, savePrefs, type Prefs } from "./prefs";
+import { applyPrefs, contrastMedia, effectiveHighContrast, readPrefs, savePrefs, type Prefs } from "./prefs";
 import { applyTheme, readThemePref, resolved, saveThemePref, themeMedia, type ThemePref } from "./theme";
+
+/** The cards of the theme picker: System and the six themes. High contrast is the light or dark theme with the flag set. */
+export const THEME_CARDS = {
+  system: { theme: "system", highContrast: null },
+  light: { theme: "light", highContrast: false },
+  dark: { theme: "dark", highContrast: false },
+  "hc-light": { theme: "light", highContrast: true },
+  "hc-dark": { theme: "dark", highContrast: true },
+  vyshyvanka: { theme: "vyshyvanka", highContrast: false },
+  "vyshyvanka-night": { theme: "vyshyvanka-night", highContrast: false },
+} as const satisfies Record<string, { theme: ThemePref; highContrast: boolean | null }>;
+export type ThemeCard = keyof typeof THEME_CARDS;
+export const THEME_CARD_IDS = Object.keys(THEME_CARDS) as ThemeCard[];
+
+/** The card that matches what is on screen: high contrast wins over the theme it is drawn over, as in the styles. */
+export function selectedCard(theme: ThemePref, prefs: Prefs): ThemeCard {
+  // "System" stays selected while it only follows the computer.
+  const high = theme === "system" ? prefs.highContrast === true : effectiveHighContrast(prefs);
+  if (high) return resolved(theme) === "dark" ? "hc-dark" : "hc-light";
+  return theme;
+}
 
 interface Appearance {
   themePref: ThemePref;
   prefs: Prefs;
   revision: number;
-  setTheme: (p: ThemePref) => void;
+  /** A card of the picker: theme and contrast together. */
+  pickTheme: (card: ThemeCard) => void;
   /** Changes the preferences named in `patch` and keeps the others as they are now. */
   setPrefs: (patch: Partial<Prefs>) => void;
   /** Applies the current choice again, after the system's theme or contrast setting changed. */
@@ -24,10 +46,13 @@ export const useAppearance = create<Appearance>()((set, get) => ({
   themePref: readThemePref(),
   prefs: readPrefs(),
   revision: 0,
-  setTheme: (themePref) => {
+  pickTheme: (card) => {
+    const { theme: themePref, highContrast } = THEME_CARDS[card];
+    const prefs = { ...get().prefs, highContrast };
     saveThemePref(themePref);
     applyTheme(themePref);
-    set({ themePref, revision: get().revision + 1 });
+    savePrefs(prefs); // applies the contrast and sends the final colours to the title bar
+    set({ themePref, prefs, revision: get().revision + 1 });
   },
   setPrefs: (patch) => {
     const prefs = { ...get().prefs, ...patch };
@@ -47,12 +72,4 @@ export function initAppearance() {
   refresh();
   themeMedia?.addEventListener("change", refresh);
   contrastMedia?.addEventListener("change", refresh);
-}
-
-export function useTheme(): [ThemePref, (p: ThemePref) => void, "light" | "dark"] {
-  const pref = useAppearance((s) => s.themePref);
-  const set = useAppearance((s) => s.setTheme);
-  // A system theme change bumps the revision without changing the choice: read it so the caller re-renders.
-  useAppearance((s) => s.revision);
-  return [pref, set, resolved(pref)];
 }

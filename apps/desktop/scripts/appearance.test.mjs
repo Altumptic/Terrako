@@ -56,7 +56,9 @@ async function start(stored = {}) {
   module.initAppearance();
   const state = () => module.useAppearance.getState();
   const saved = () => JSON.parse(storage.get("paranoia.prefs"));
-  return { state, saved, attrs, style, storage, queries, listeners };
+  const selected = () => module.selectedCard(state().themePref, state().prefs);
+  const cards = () => [...module.THEME_CARD_IDS];
+  return { state, saved, selected, cards, attrs, style, storage, queries, listeners };
 }
 
 test("a language set in one place survives a change made in another", async () => {
@@ -72,18 +74,18 @@ test("a language set in one place survives a change made in another", async () =
 test("the theme is one value, saved and applied to the page", async () => {
   const app = await start();
   assert.equal(app.state().themePref, "system");
-  app.state().setTheme("dark");
+  app.state().pickTheme("dark");
   assert.equal(app.state().themePref, "dark");
   assert.equal(app.storage.get("paranoia.theme"), "dark");
   assert.equal(app.attrs.get("data-theme"), "dark");
-  app.state().setTheme("system");
+  app.state().pickTheme("system");
   assert.equal(app.attrs.has("data-theme"), false);
 });
 
 test("revision goes up on every apply, including a change of the system's settings", async () => {
   const app = await start();
   const seen = [app.state().revision];
-  app.state().setTheme("light");
+  app.state().pickTheme("system");
   seen.push(app.state().revision);
   app.state().setPrefs({ scale: 1.15 });
   seen.push(app.state().revision);
@@ -115,4 +117,52 @@ test("recent files format their size in the interface language", () => {
   const welcome = read("src/components/Welcome.tsx");
   assert.match(welcome, /useFormatSize\(\)/);
   assert.doesNotMatch(welcome, /replace\("\.", ","\)/);
+});
+
+test("the picker's cards set theme and contrast together, and the matching card is selected", async () => {
+  const app = await start({ "paranoia.prefs": JSON.stringify({ lang: "uk", scale: 1.15 }) });
+  assert.equal(app.selected(), "system");
+  const table = [
+    // card, stored theme, data-theme, data-palette, data-contrast
+    ["light", "light", "light", undefined, undefined],
+    ["dark", "dark", "dark", undefined, undefined],
+    ["hc-light", "light", "light", undefined, "high"],
+    ["hc-dark", "dark", "dark", undefined, "high"],
+    ["vyshyvanka", "vyshyvanka", "light", "vyshyvanka", undefined],
+    ["vyshyvanka-night", "vyshyvanka-night", "dark", "vyshyvanka", undefined],
+    ["system", "system", undefined, undefined, undefined],
+  ];
+  assert.deepEqual(app.cards().sort(), table.map((row) => row[0]).sort(), "System and six themes");
+  for (const [card, stored, theme, palette, contrast] of table) {
+    app.state().pickTheme(card);
+    assert.equal(app.selected(), card);
+    assert.equal(app.storage.get("paranoia.theme"), stored, card);
+    assert.equal(app.attrs.get("data-theme"), theme, card);
+    assert.equal(app.attrs.get("data-palette"), palette, card);
+    assert.equal(app.attrs.get("data-contrast"), contrast, card);
+  }
+  assert.deepEqual([app.saved().lang, app.saved().scale], ["uk", 1.15], "the other preferences are kept");
+});
+
+test("a saved vyshyvanka theme comes back, and the system's contrast setting wins until a theme is picked", async () => {
+  const app = await start({ "paranoia.theme": "vyshyvanka-night" });
+  assert.equal(app.attrs.get("data-palette"), "vyshyvanka");
+  assert.equal(app.attrs.get("data-theme"), "dark");
+  assert.equal(app.selected(), "vyshyvanka-night");
+  app.queries.get("(prefers-contrast: more)").matches = true;
+  app.listeners["(prefers-contrast: more)"]();
+  assert.equal(app.selected(), "hc-dark");
+  app.state().pickTheme("vyshyvanka-night");
+  assert.equal(app.selected(), "vyshyvanka-night");
+  assert.equal(app.attrs.has("data-contrast"), false);
+  app.state().pickTheme("system");
+  assert.equal(app.selected(), "system");
+  assert.equal(app.attrs.get("data-contrast"), "high");
+});
+
+test("Preferences and the settings menu offer the same themes, and the separate contrast switch is gone", () => {
+  const prefs = read("src/components/PreferencesDialog.tsx");
+  assert.match(prefs, /<ThemePicker /);
+  assert.doesNotMatch(prefs, /pref-contrast/);
+  assert.match(read("src/components/MenuBar.tsx"), /\.\.\.THEME_CARD_IDS\.map\(themeItem\)/);
 });

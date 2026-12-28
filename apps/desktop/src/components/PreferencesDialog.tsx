@@ -1,19 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
-import { useAppearance, useTheme } from "../appearance";
-import { CODE_SIZES, DEFAULTS, effectiveHighContrast, SCALES, type DefaultTabPref, type PseudoModePref } from "../prefs";
+import { useAppearance } from "../appearance";
+import { CODE_SIZES, DEFAULTS, SCALES, type DefaultTabPref, type PseudoModePref } from "../prefs";
 import { DEFAULT_ANALYSIS, MIN_STRING_LENGTHS, readAnalysisOptions, saveAnalysisOptions, type AnalysisOptions } from "../analysisOptions";
 import { desktop } from "../engine/client";
 import { fmtAddr, useStore } from "../store";
-import type { ThemePref } from "../theme";
 import { LANGS, useT, type Key } from "../i18n";
+import { ThemePicker } from "./ThemePicker";
 import { useModal } from "./useModal";
-
-const THEMES: { id: ThemePref; label: Key }[] = [
-  { id: "system", label: "dlg.prefs.theme.system" },
-  { id: "light", label: "dlg.prefs.theme.light" },
-  { id: "dark", label: "dlg.prefs.theme.dark" },
-];
 
 const START_TABS: { id: DefaultTabPref; label: Key }[] = [
   { id: "overview", label: "tab.about" },
@@ -27,13 +21,12 @@ const PSEUDO_MODES: { id: PseudoModePref; label: string }[] = [
   { id: "ssa", label: "SSA" },
 ];
 
-/** Preferences: language, theme, high contrast, interface size, reduced motion and analysis options. Kept on this machine only. */
+/** Preferences: language, theme (with high contrast), interface size, reduced motion and analysis options. Kept on this machine only. */
 export function PreferencesDialog() {
   const t = useT();
   const open = useStore((s) => s.prefsOpen);
   const info = useStore((s) => s.info);
   const noreturn = useStore((s) => s.annotations.noreturn_functions) ?? [];
-  const [theme, setTheme] = useTheme();
   const prefs = useAppearance((s) => s.prefs);
   const change = useAppearance((s) => s.setPrefs);
   const ref = useRef<HTMLDivElement>(null);
@@ -83,17 +76,11 @@ export function PreferencesDialog() {
             ))}
           </div>
         </div>
-        <div className="pref-row">
+        <div className="pref-row pref-themes">
           <label id="pref-theme">
             {t("dlg.prefs.theme")} <span className="tech">{t("dlg.prefs.theme.tech")}</span>
           </label>
-          <div className="pref-seg" role="radiogroup" aria-labelledby="pref-theme">
-            {THEMES.map((th) => (
-              <button key={th.id} role="radio" aria-checked={theme === th.id} className={`pref-seg-btn${theme === th.id ? " on" : ""}`} onClick={() => setTheme(th.id)}>
-                {t(th.label)}
-              </button>
-            ))}
-          </div>
+          <ThemePicker labelledBy="pref-theme" />
         </div>
         <div className="pref-row">
           <label id="pref-size">{t("dlg.prefs.size")}</label>
@@ -116,12 +103,6 @@ export function PreferencesDialog() {
               </button>
             ))}
           </div>
-        </div>
-        <div className="pref-row">
-          <label htmlFor="pref-contrast">
-            {t("dlg.prefs.contrast")} <span className="tech">{t("dlg.prefs.contrast.tech")}</span>
-          </label>
-          <input id="pref-contrast" type="checkbox" checked={effectiveHighContrast(prefs)} onChange={(e) => change({ highContrast: e.target.checked })} />
         </div>
         <div className="pref-row">
           <label htmlFor="pref-motion">

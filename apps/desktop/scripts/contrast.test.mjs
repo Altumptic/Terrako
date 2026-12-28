@@ -90,6 +90,11 @@ const hcLight = { ...light, ...colours(props(block(':root[data-contrast="high"]'
 const hcDarkBase = { ...darkBase, ...colours(props(block(':root[data-contrast="high"][data-theme="dark"]'))) };
 const hcDarkMedia = { ...darkMedia, ...colours(props(block(':root[data-contrast="high"]:not([data-theme="light"])'))) };
 
+const DAY = ':root[data-palette="vyshyvanka"]';
+const NIGHT = ':root[data-palette="vyshyvanka"][data-theme="dark"]';
+const vyshyvanka = { ...light, ...colours(props(block(DAY))) };
+const night = { ...darkBase, ...colours(props(block(NIGHT))) };
+
 const BG = ["--bg-0", "--bg-1", "--bg-2", "--bg-3"];
 /** The four surfaces of the Terrako system: window, work panel, fields, active segment. */
 const SURFACES = ["--bg-window", "--bg-panel", "--bg-field", "--bg-seg-active"];
@@ -151,6 +156,8 @@ const themes = [
   { name: "dark", t: darkBase, min: { text: 4.5, ink: 4.5 } },
   { name: "light+high-contrast", t: hcLight, high: true, min: { text: 7, ink: 7 } },
   { name: "dark+high-contrast", t: hcDarkBase, high: true, min: { text: 7, ink: 7 } },
+  { name: "vyshyvanka", t: vyshyvanka, min: { text: 4.5, ink: 4.5 } },
+  { name: "vyshyvanka-night", t: night, min: { text: 4.5, ink: 4.5 } },
 ];
 
 /** Worst ratio of fg (token or hex) over the given backgrounds (tokens or hex), with the opacity the views give fg. */
@@ -279,11 +286,36 @@ test("high contrast overrides every colour token of both base themes", () => {
   }
 });
 
+test("each vyshyvanka theme defines every colour of its base theme, and high contrast covers it", () => {
+  for (const [name, selector, base, high] of [
+    ["vyshyvanka", DAY, light, ':root[data-contrast="high"]'],
+    ["vyshyvanka-night", NIGHT, darkBase, ':root[data-contrast="high"][data-theme="dark"]'],
+  ]) {
+    const own = colours(props(block(selector)));
+    assert.deepEqual(Object.keys(base).filter((k) => !(k in own)), [], `${name}: tokens left to the base theme`);
+    const over = colours(props(block(high)));
+    assert.deepEqual(Object.keys(own).filter((k) => !(k in over) && k !== "--veil"), [], `${name}: tokens high contrast does not override`);
+  }
+  // The palette blocks have the specificity of the high-contrast ones or more: the order makes high contrast win.
+  const at = (selector) => css.indexOf(`\n${selector} {`);
+  assert.ok(at(DAY) < at(':root[data-contrast="high"]') && at(NIGHT) < at(':root[data-contrast="high"][data-theme="dark"]'), "high contrast must come after the palettes");
+});
+
+test("the picker's swatches show the colours of the theme they stand for", () => {
+  const themeOf = { light, dark: darkBase, "hc-light": hcLight, "hc-dark": hcDarkBase, vyshyvanka, "vyshyvanka-night": night };
+  for (const [name, t] of Object.entries(themeOf)) {
+    const sw = props(block(`[data-swatch="${name}"]`));
+    assert.deepEqual(sw, { "--sw-window": t["--bg-window"], "--sw-panel": t["--bg-panel"], "--sw-text": t["--text"], "--sw-accent": t["--accent"] }, name);
+  }
+});
+
 test("the tokens are flat: no gradients, shadows, glows or blur", () => {
   const tokenBlocks = [
     ":root",
     ':root:not([data-theme="light"])',
     ':root[data-theme="dark"]',
+    DAY,
+    NIGHT,
     ':root[data-contrast="high"]',
     ':root[data-contrast="high"]:not([data-theme="light"])',
     ':root[data-contrast="high"][data-theme="dark"]',

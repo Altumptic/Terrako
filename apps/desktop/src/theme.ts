@@ -1,12 +1,13 @@
 import { desktop } from "./engine/client";
 
-export type ThemePref = "system" | "light" | "dark";
+export type ThemePref = "system" | "light" | "dark" | "vyshyvanka" | "vyshyvanka-night";
 const KEY = "paranoia.theme";
+const SAVED: readonly ThemePref[] = ["light", "dark", "vyshyvanka", "vyshyvanka-night"];
 
 export function readThemePref(): ThemePref {
   try {
-    const v = localStorage.getItem(KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    const v = localStorage.getItem(KEY) as ThemePref;
+    return SAVED.includes(v) ? v : "system";
   } catch {
     return "system";
   }
@@ -14,15 +15,20 @@ export function readThemePref(): ThemePref {
 
 export const themeMedia = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
+/** The light or dark scheme a choice stands on. */
 export function resolved(pref: ThemePref): "light" | "dark" {
-  return pref === "system" ? (themeMedia?.matches ? "dark" : "light") : pref;
+  if (pref === "system") return themeMedia?.matches ? "dark" : "light";
+  return pref === "dark" || pref === "vyshyvanka-night" ? "dark" : "light";
 }
 
 /** Applies the theme to <html> and keeps the native title bar in sync. */
 export function applyTheme(pref: ThemePref) {
   const root = document.documentElement;
   if (pref === "system") root.removeAttribute("data-theme");
-  else root.setAttribute("data-theme", pref);
+  else root.setAttribute("data-theme", resolved(pref));
+  // The vyshyvanka themes are a palette over the light or dark scheme.
+  if (pref.startsWith("vyshyvanka")) root.setAttribute("data-palette", "vyshyvanka");
+  else root.removeAttribute("data-palette");
   syncTitleBar();
 }
 
