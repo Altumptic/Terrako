@@ -118,8 +118,10 @@
   --sp-5: 24px;
   --sp-6: 32px;
   --header-h: 56px;
-  --col-left: 256px;
-  --col-right: 300px;
+  --col-left-set: 256px;
+  --col-right-set: 300px;
+  --col-left: var(--col-left-set);
+  --col-right: var(--col-right-set);
 }
 
 @media (prefers-color-scheme: dark) {

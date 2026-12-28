@@ -26,7 +26,7 @@ export function WelcomeIntro({ onOpen }: { onOpen: () => void }) {
 
   // After the frame in which a closing menu gives the focus back to its button.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => skip.current?.focus());
+    const frame = requestAnimationFrame(() => skip.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, []);
 
@@ -46,7 +46,7 @@ export function WelcomeIntro({ onOpen }: { onOpen: () => void }) {
   return (
     <section className={`intro${done ? " done" : ""}`} aria-labelledby="intro-title">
       <div className="intro-band">
-        <StitchBand kind="star" cell={3} />
+        <StitchBand kind="star" cell={2} />
       </div>
       <Sewing size={124} ringMs={100} />
       <h1 id="intro-title" className="intro-title">

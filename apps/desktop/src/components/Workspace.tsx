@@ -15,6 +15,7 @@ import { NavBand } from "./NavBand";
 import { ProfileBadge } from "./ProfileBadge";
 import { useAboutSentence } from "./overview/AboutHeading";
 import { Sidebar } from "./Sidebar";
+import { Splitter } from "./Splitter";
 import { CallsView } from "./views/CallsView";
 import { DisassemblyView } from "./views/DisassemblyView";
 import { GraphView } from "./views/GraphView";
@@ -43,6 +44,8 @@ export function Workspace() {
         {sidebarOpen && <Sidebar />}
         <Stage facts={facts} />
         {inspectorOpen && <Inspector facts={facts} />}
+        {sidebarOpen && <Splitter side="left" />}
+        {inspectorOpen && <Splitter side="right" />}
       </div>
       <DebugPanel />
       <Console />

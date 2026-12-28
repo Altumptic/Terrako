@@ -533,6 +533,8 @@ export const en: Record<Key, Entry> = {
   "m.welcomeAgain": "Show welcome again",
   "intro.title": "Welcome to Terrako",
   "intro.skip": "Skip",
+  "layout.resizeLeft": "Width of the list",
+  "layout.resizeRight": "Width of the right column",
   // @@end shell
 
   // @@views

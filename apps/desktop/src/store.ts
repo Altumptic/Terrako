@@ -8,6 +8,7 @@ import { memory, type DiffReport } from "./engine/memory";
 import { pickFile } from "./files";
 import { withAnswer } from "./annotate";
 import { getLang, t } from "./i18n";
+import { readLayout, saveLayout } from "./layout";
 import { triageText } from "./triageReport";
 import { runScript } from "./scripting";
 import type { AnalysisStats, Annotations, BinaryInfo, FunctionSummary, InsnPatch, Instruction, SearchKind, TriageReport } from "./engine/types";
@@ -206,8 +207,8 @@ export const useStore = create<State>((set, get) => ({
   historyIndex: -1,
   sidebarTab: "functions",
   centerTab: "overview",
-  sidebarOpen: true,
-  inspectorOpen: true,
+  sidebarOpen: readLayout().sidebarOpen,
+  inspectorOpen: readLayout().inspectorOpen,
   paletteOpen: false,
   showBytes: false,
   revision: 0,
@@ -1071,6 +1072,11 @@ export const useStore = create<State>((set, get) => ({
     setTimeout(() => set({ toasts: get().toasts.filter((t) => t.id !== id) }), kind === "error" ? 7000 : 3500);
   },
 }));
+
+// Which side panels are shown is remembered, however they were switched.
+useStore.subscribe((s, previous) => {
+  if (s.sidebarOpen !== previous.sidebarOpen || s.inspectorOpen !== previous.inspectorOpen) saveLayout({ sidebarOpen: s.sidebarOpen, inspectorOpen: s.inspectorOpen });
+});
 
 function isCode(info: BinaryInfo | null, va: number): boolean {
   if (!info) return true;

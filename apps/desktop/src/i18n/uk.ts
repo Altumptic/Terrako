@@ -541,6 +541,8 @@ export const uk = {
   "m.welcomeAgain": "Показати вітання знову",
   "intro.title": "Вітаємо в Terrako",
   "intro.skip": "Пропустити",
+  "layout.resizeLeft": "Ширина списку",
+  "layout.resizeRight": "Ширина правої колонки",
   // @@end shell
 
   // @@views

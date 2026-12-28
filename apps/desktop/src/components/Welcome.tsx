@@ -1,5 +1,5 @@
 import { ArrowUpRight, Trash2 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { getBackend, isDesktop } from "../engine/client";
 import { pickFile } from "../files";
@@ -42,6 +42,12 @@ export function Welcome() {
   const seen = useIntro((s) => s.seen);
   const loading = useStore((s) => s.loading) != null;
   const intro = shouldShow({ seen, loading, hasSession: false });
+  const page = useRef<HTMLDivElement>(null);
+
+  // Leaving (or reopening) the welcome starts the page from its top.
+  useEffect(() => {
+    if (page.current) page.current.scrollTop = 0;
+  }, [intro]);
 
   // A file from the command line, a drop or the dialog: the first-run welcome is over.
   useEffect(() => {
@@ -54,7 +60,7 @@ export function Welcome() {
   };
 
   return (
-    <div className="welcome">
+    <div ref={page} className="welcome">
       <div className="titlebar-drag" />
       <header className="welcome-top">
         <span className="brand static">

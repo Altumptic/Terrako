@@ -12,6 +12,7 @@ import "./styles/dialogs.css";
 import { App } from "./App";
 import { initAppearance } from "./appearance";
 import { desktop, isDesktop } from "./engine/client";
+import { initLayout } from "./layout";
 
 // Desktop shell: custom title bar (drag regions + room for native window controls).
 if (isDesktop) {
@@ -20,6 +21,7 @@ if (isDesktop) {
   if (desktop?.platform === "darwin") document.documentElement.classList.add("macos");
 }
 initAppearance();
+initLayout();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
