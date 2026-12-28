@@ -20,6 +20,7 @@ export function HexView() {
   const session = useStore((s) => s.session)!;
   const info = useStore((s) => s.info)!;
   const cursor = useStore((s) => s.cursor);
+  const hexJump = useStore((s) => s.hexJump);
   const revision = useStore((s) => s.revision);
   const patches = useStore((s) => s.annotations.patches ?? {});
   const t = useT();
@@ -66,7 +67,8 @@ export function HexView() {
 
   // Follow the global cursor (VA -> file offset).
   useEffect(() => {
-    if (cursor == null) return;
+    // A requested file offset wins over the cursor when the view opens.
+    if (cursor == null || useStore.getState().hexJump != null) return;
     let live = true;
     session.vaToOffset(cursor).then((off) => {
       if (!live || off == null) return;
@@ -78,6 +80,21 @@ export function HexView() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cursor, session]);
+
+  useEffect(() => {
+    if (hexJump == null) return;
+    // After the virtual list has measured itself.
+    const id = setTimeout(() => {
+      if (hexJump < size) {
+        setSel(hexJump);
+        setNibble(null);
+        v.scrollToIndex(Math.floor(hexJump / COLS), { align: "center" });
+      }
+      useStore.getState().set("hexJump", null);
+    });
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hexJump]);
 
   const byteAt = (off: number): number | undefined => pages.get(Math.floor(off / PAGE))?.[off % PAGE];
 

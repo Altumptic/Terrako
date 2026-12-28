@@ -46,6 +46,7 @@ pub mod model;
 mod native_diff_x86;
 mod nav;
 mod operands;
+pub mod parts;
 mod pdbsym;
 mod pdbtypes;
 mod ppc;
@@ -85,6 +86,7 @@ pub use items::{string_name, DataItem, ItemKind};
 pub use loader::detect;
 pub use model::*;
 pub use nav::{CallGraph, CallNode, InsnPatch, NameEntry};
+pub use parts::FileParts;
 pub use pdbsym::PdbReport;
 pub use pseudo::{PseudoLine, Pseudocode};
 pub use rtti::{CppClass, VTable};
@@ -480,6 +482,12 @@ impl Binary {
 
     pub fn info(&self) -> &BinaryInfo {
         &self.info
+    }
+
+    /// Version information, manifest, resources, overlay, hidden files, Rich header and Go modules.
+    /// Read from the image when asked; nothing is cached.
+    pub fn parts(&self) -> FileParts {
+        parts::read(self)
     }
 
     pub fn symbols(&self) -> &[Symbol] {

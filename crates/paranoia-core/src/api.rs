@@ -214,6 +214,7 @@ impl Session {
             "stats" => to(b.analyze()),
             "info" => to(b.info()),
             "triage" => to(b.triage()),
+            "parts" => to(b.parts()),
             "functions" => to(b.functions()),
             "symbols" => to(b.symbols()),
             "classes" => to(b.classes()),

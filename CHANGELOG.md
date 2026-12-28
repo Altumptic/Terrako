@@ -4,6 +4,9 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+### Added
+- "Inside the file" on the About-the-file tab: the version information the file claims (company, product, version), the rights its manifest asks for, its resources with size, entropy and SHA-256, the signature table, data appended after the program, programs and archives found inside it, the Go modules with versions, and the Microsoft build tools (Rich header). A click on an offset shows the bytes there. The same list is `paranoia parts <file>`, and `--extract <dir>` writes the pieces out under names Terrako makes itself.
+
 ### Fixed
 - SafeSEH of a 32-bit PE is reported only when the file lists its exception handlers. Before, any load-configuration directory counted, so a file without SafeSEH could be shown as protected.
 - The main module of a Go program is shown. It was never read from real binaries, because their module information is larger than 4 KB and is wrapped in markers that are not text.

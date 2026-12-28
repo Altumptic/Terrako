@@ -26,6 +26,8 @@ interface State {
   info: BinaryInfo | null;
   stats: AnalysisStats | null;
   triage: TriageReport | null;
+  /** A file offset the byte view should show next. */
+  hexJump: number | null;
   functions: FunctionSummary[];
   /** Path on disk (desktop only), used for "recent files". */
   path: string | null;
@@ -109,6 +111,8 @@ interface State {
   loadRecent(): Promise<void>;
   goto(va: number, opts?: { tab?: CenterTab; record?: boolean }): void;
   setCursor(va: number): void;
+  /** Shows the bytes at a file offset, mapped to an address or not. */
+  gotoOffset(offset: number): void;
   back(): void;
   forward(): void;
   rename(va: number, name: string): Promise<void>;
@@ -196,6 +200,7 @@ export const useStore = create<State>((set, get) => ({
   info: null,
   stats: null,
   triage: null,
+  hexJump: null,
   functions: [],
   path: null,
   loading: null,
@@ -338,7 +343,7 @@ export const useStore = create<State>((set, get) => ({
   async close() {
     await get().closeCompare();
     const s = get().session;
-    set({ session: null, info: null, stats: null, triage: null, assistant: null, functions: [], cursor: null, history: [], historyIndex: -1, path: null, debug: null, debugOpen: false, breakpoints: new Set() });
+    set({ session: null, info: null, stats: null, triage: null, hexJump: null, assistant: null, functions: [], cursor: null, history: [], historyIndex: -1, path: null, debug: null, debugOpen: false, breakpoints: new Set() });
     await s?.close().catch(() => {});
     get().loadRecent();
   },
@@ -361,6 +366,10 @@ export const useStore = create<State>((set, get) => ({
       set({ history: h, historyIndex: h.length - 1 });
     }
     set({ cursor: va, centerTab: tab });
+  },
+
+  gotoOffset(offset) {
+    set({ hexJump: offset, centerTab: "hex" });
   },
 
   setCursor(va) {

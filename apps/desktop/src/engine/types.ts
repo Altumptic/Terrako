@@ -129,6 +129,34 @@ export interface TriageReport {
   top_functions: TriageFunction[];
 }
 
+export interface ResourcePart {
+  type_name: string;
+  type_id: number | null;
+  name: string;
+  lang: number | null;
+  offset: number;
+  address: number;
+  size: number;
+  entropy: number | null;
+  sha256: string | null;
+  magic: string | null;
+}
+
+/** What is inside the file besides its code (parts.rs). */
+export interface FileParts {
+  version: KeyValue[];
+  file_version: string | null;
+  product_version: string | null;
+  manifest: { level: string | null; ui_access: boolean | null; auto_elevate: boolean | null; offset: number; size: number } | null;
+  resources: ResourcePart[];
+  overlay: { offset: number; size: number; entropy: number | null; sha256: string | null; magic: string | null } | null;
+  certificate: { offset: number; size: number } | null;
+  rich: { product: number; build: number; count: number }[];
+  embedded: { magic: string; offset: number; size: number; within: "resource" | "overlay" | "section" | "file"; place: string }[];
+  go_modules: { path: string; version: string; sum: string | null; replaced_by: [string, string] | null }[];
+  warnings: string[];
+}
+
 export interface BinaryInfo {
   file_name: string;
   file_size: number;

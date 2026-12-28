@@ -6,6 +6,7 @@ import { useLang, useT, type Key } from "../../i18n";
 import { fmtAddr, useStore } from "../../store";
 import { AboutHeading } from "../overview/AboutHeading";
 import { Triage } from "../overview/Triage";
+import { Parts } from "../overview/Parts";
 import { EntropyChart } from "../overview/EntropyChart";
 import { ENTROPY_PACKED, accessWords, damagedDirectory, functionCounts, mainSections, protectionCount, protections, sectionAt, type SectionRow } from "../overview/logic";
 import { useFormatSize } from "../overview/shared";
@@ -151,6 +152,8 @@ export function OverviewView({ heading = true }: { heading?: boolean }) {
       </div>
 
       {triage && <Triage info={info} triage={triage} />}
+
+      <Parts />
 
       <section aria-labelledby="ab-sec-h" className="ab-secs">
         <h2 id="ab-sec-h" className="ab-h">

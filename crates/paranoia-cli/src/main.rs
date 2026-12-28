@@ -11,6 +11,7 @@ use paranoia_core::{Binary, Instruction};
 mod disclosure;
 mod mcp;
 mod memory;
+mod parts;
 mod query;
 mod script;
 
@@ -73,6 +74,14 @@ enum Cmd {
     Info { file: PathBuf },
     /// Suggest the architecture and load address of a firmware or raw image (Cortex-M vector table, string pointers).
     Guess { file: PathBuf },
+    /// What is inside the file: version information, manifest, resources, appended data, hidden
+    /// files, Rich header and Go modules.
+    Parts {
+        file: PathBuf,
+        /// Write every resource, the appended data and the hidden files into this folder.
+        #[arg(long, value_name = "DIR")]
+        extract: Option<PathBuf>,
+    },
     /// Sections with permissions and entropy.
     Sections { file: PathBuf },
     /// Imported functions.
@@ -482,6 +491,18 @@ fn main() -> Result<()> {
             for w in &i.warnings {
                 println!("\nwarning: {w}");
             }
+        }
+        Cmd::Parts { file, extract } => {
+            let bin = open(&file)?;
+            let p = bin.parts();
+            if let Some(dir) = extract {
+                let n = parts::extract(bin.data(), &p, &dir)?;
+                eprintln!("paranoia: wrote {n} files to {}", dir.display());
+            }
+            if cli.json {
+                return print_json(&p);
+            }
+            parts::print(&p);
         }
         Cmd::Sections { file } => {
             let bin = open(&file)?;

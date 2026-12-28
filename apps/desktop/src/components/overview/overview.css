@@ -343,6 +343,22 @@
   font-size: var(--fs-sm);
 }
 
+/* inside the file */
+.ab-parts .ab-table td {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  font-size: var(--fs-sm);
+}
+.ab-parts summary {
+  cursor: pointer;
+  color: var(--accent-light);
+  font-size: var(--fs-sm);
+  padding: 4px 0;
+}
+.ab-parts .ab-kv dt {
+  width: 200px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .ab-ent-bars i {
     transition: height 0.2s;

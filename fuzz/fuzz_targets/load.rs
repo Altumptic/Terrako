@@ -20,4 +20,5 @@ fuzz_target!(|data: &[u8]| {
         let _ = bin.address_info(f.address);
     }
     let _ = bin.make_pat(false);
+    let _ = bin.parts();
 });

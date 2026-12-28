@@ -33,6 +33,18 @@ test("damaged-directory warnings are recognised, so they can be shown in the rea
   assert.equal(L.damagedDirectory("The evil directory is damaged and was skipped."), null);
 });
 
+test("inside the file: version names in order, known levels, and whether there is anything to show", () => {
+  const rows = L.versionRows([{ key: "Custom", value: "x" }, { key: "ProductName", value: "P" }, { key: "CompanyName", value: "C" }, { key: "FileVersion", value: "" }]);
+  assert.deepEqual(rows.map((r) => [r.key, r.known]), [["CompanyName", "CompanyName"], ["ProductName", "ProductName"], ["Custom", null]]);
+  assert.equal(L.executionLevel("requireAdministrator"), "requireAdministrator");
+  assert.equal(L.executionLevel("root"), null);
+  assert.equal(L.executionLevel(null), null);
+  const empty = { version: [], file_version: null, manifest: null, resources: [], overlay: null, certificate: null, rich: [], embedded: [], go_modules: [], warnings: [] };
+  assert.equal(L.hasParts(empty), false);
+  assert.equal(L.hasParts({ ...empty, overlay: { offset: 1, size: 2 } }), true);
+  assert.equal(L.hasParts({ ...empty, go_modules: [{}] }), true);
+});
+
 test("section kinds by well-known name, with permission-based fallback", () => {
   for (const [n, k] of [[".text", "code"], [".rodata", "rodata"], [".rdata", "rodata"], [".bss", "bss"], [".idata", "imports"], [".reloc", "reloc"], [".rsrc", "resources"], ["__text", "code"], [".rela.dyn", "reloc"], [".debug_info", "debug"]]) assert.equal(L.sectionKind(n), k, n);
   assert.equal(L.sectionKind(".weird"), null);
