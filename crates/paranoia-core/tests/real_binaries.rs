@@ -88,6 +88,16 @@ fn linux_elf() {
     }
 }
 
+/// A call to an import goes through a PLT stub: the callers are the functions that call the stub.
+#[test]
+fn linux_imports_are_attributed_through_their_stubs() {
+    let Some((p, b)) = sample(&[HOST]).filter(|_| cfg!(target_os = "linux")) else { return };
+    let mut bin = Binary::load(&p, b).expect("load");
+    bin.analyze();
+    let most = bin.info().imports.iter().map(|i| bin.xrefs_to(i.address).iter().filter(|x| x.function.is_some()).count()).max();
+    assert!(most > Some(1), "{p}: no import is used from more than one place ({most:?})");
+}
+
 #[test]
 fn macos_macho() {
     if let Some((p, b)) = sample(&[HOST, "/usr/bin/true"]).filter(|_| cfg!(target_os = "macos")) {

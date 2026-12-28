@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
+use crate::evidence::{Evidence, EvidenceKind};
+use crate::facts::{api_family, ApiUse, Facts};
 use crate::model::ToolchainInfo;
 use crate::Binary;
 
@@ -33,7 +35,11 @@ pub struct CapabilityMatch {
     pub name: String,
     pub library: String,
     pub address: u64,
+    /// Functions that use the import, directly or through its stub.
     pub callers: usize,
+    /// Where it is used (the first few uses), or the import's slot when no use was found.
+    #[serde(default)]
+    pub evidence: Vec<Evidence>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,6 +81,9 @@ pub struct TriageReport {
     pub top_strings: Vec<TriageString>,
     pub top_functions: Vec<TriageFunction>,
 }
+
+/// Most uses listed per import.
+const MAX_EVIDENCE: usize = 8;
 
 struct CapRule {
     category: &'static str,
@@ -226,14 +235,9 @@ const CAP_RULES: &[CapRule] = &[
 
 const PACKER_SECTIONS: &[&str] = &["upx0", "upx1", ".upx", ".aspack", ".vmp0", ".vmp1", ".themida", ".enigma", ".mpress", ".petite"];
 
-fn normalize_api(name: &str) -> &str {
-    let n = crate::analysis::strip_decoration(name);
-    n.split("@@").next().unwrap_or(n)
-}
-
 fn rule_for_api(name: &str) -> Option<&'static CapRule> {
-    let bare = normalize_api(name);
-    CAP_RULES.iter().find(|r| r.apis.contains(&bare))
+    let family = api_family(name);
+    CAP_RULES.iter().find(|r| r.apis.iter().any(|a| api_family(a) == family))
 }
 
 fn severity_rank(s: &str) -> u8 {
@@ -369,20 +373,43 @@ pub fn build(bin: &Binary) -> TriageReport {
     }
 
     // Capabilities grouped by category.
+    let facts = Facts::build(bin);
+    let mut uses: HashMap<u64, Vec<(u64, &ApiUse)>> = HashMap::new();
+    for (&function, f) in &facts.functions {
+        for u in &f.apis {
+            uses.entry(u.slot).or_default().push((function, u));
+        }
+    }
     let mut cap_groups: BTreeMap<&'static str, (&'static str, Vec<CapabilityMatch>)> = BTreeMap::new();
-    let mut slot_category: HashMap<u64, &'static str> = HashMap::new();
     for imp in &info.imports {
         let Some(rule) = rule_for_api(&imp.name) else { continue };
-        let callers = if imp.address != 0 {
-            slot_category.insert(imp.address, rule.category);
-            bin.xref_functions(imp.address).len()
-        } else {
-            0
-        };
         let entry = cap_groups.entry(rule.category).or_insert((rule.severity, Vec::new()));
-        if !entry.1.iter().any(|m| m.name == imp.name && m.address == imp.address) {
-            entry.1.push(CapabilityMatch { name: imp.name.clone(), library: imp.library.clone(), address: imp.address, callers });
+        if entry.1.iter().any(|m| m.name == imp.name && m.address == imp.address) {
+            continue;
         }
+        let mut sites = uses.get(&imp.address).filter(|_| imp.address != 0).cloned().unwrap_or_default();
+        sites.sort_by_key(|(_, u)| u.site);
+        let mut callers: Vec<u64> = sites.iter().map(|(f, _)| *f).collect();
+        callers.sort_unstable();
+        callers.dedup();
+        let mut evidence: Vec<Evidence> = sites
+            .iter()
+            .take(MAX_EVIDENCE)
+            .map(|(f, u)| {
+                let text = if u.module.is_empty() { u.api.clone() } else { format!("{}!{}", u.module, u.api) };
+                Evidence::at_address(EvidenceKind::Call, u.site, &text).in_function(*f, &facts.functions[f].name)
+            })
+            .collect();
+        if evidence.is_empty() && imp.address != 0 {
+            evidence.push(Evidence::at_address(EvidenceKind::Import, imp.address, &imp.name));
+        }
+        entry.1.push(CapabilityMatch {
+            name: imp.name.clone(),
+            library: imp.library.clone(),
+            address: imp.address,
+            callers: callers.len(),
+            evidence,
+        });
     }
     let mut capabilities: Vec<CapabilityCluster> = cap_groups
         .into_iter()
@@ -398,8 +425,7 @@ pub fn build(bin: &Binary) -> TriageReport {
             .then_with(|| a.category.cmp(&b.category))
     });
 
-    // Top referenced strings + strings per function (bounded for speed on large binaries).
-    let mut str_by_fn: HashMap<u64, Vec<String>> = HashMap::new();
+    // Top referenced strings.
     let mut scored_strings: Vec<(usize, usize, TriageString)> = Vec::new();
     for s in bin.strings() {
         let tags = string_tags(&s.value);
@@ -413,19 +439,6 @@ pub fn build(bin: &Binary) -> TriageReport {
                 TriageString { address: s.address, offset: s.offset, value: clipped, xrefs: s.xrefs, tags },
             ));
         }
-        if let Some(addr) = s.address.filter(|_| s.xrefs > 0) {
-            if str_by_fn.len() < 4000 {
-                for fva in bin.xref_functions(addr).into_iter().take(8) {
-                    let list = str_by_fn.entry(fva).or_default();
-                    if list.len() < 4 {
-                        let short: String = s.value.chars().take(60).collect();
-                        if !list.contains(&short) {
-                            list.push(short);
-                        }
-                    }
-                }
-            }
-        }
     }
     scored_strings.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)).then_with(|| a.2.offset.cmp(&b.2.offset)));
     let top_strings: Vec<TriageString> = scored_strings.into_iter().take(25).map(|(_, _, s)| s).collect();
@@ -436,23 +449,29 @@ pub fn build(bin: &Binary) -> TriageReport {
     for f in funcs.iter().filter(|f| !f.is_import_thunk && !f.library) {
         let mut callees = calls.remove(&f.address).unwrap_or_default();
         callees.sort_by_key(|c| (!c.is_import, std::cmp::Reverse(c.count)));
-        let mut caps = Vec::new();
+        let own = facts.functions.get(&f.address);
+        // Imports used directly or through a stub, then callees known by name (statically linked).
+        let used = own.iter().flat_map(|f| &f.apis).map(|u| u.api.as_str());
+        let mut caps: Vec<String> = Vec::new();
         let mut cap_score = 0usize;
-        for c in &callees {
-            if let Some(cat) = slot_category.get(&c.address).or_else(|| rule_for_api(&c.name).map(|r| &r.category)) {
-                let s = (*cat).to_string();
-                if !caps.contains(&s) {
-                    let bonus = CAP_RULES.iter().find(|r| r.category == *cat).map_or(1, |r| match r.severity {
-                        "high" => 25,
-                        "medium" => 12,
-                        _ => 4,
-                    });
-                    cap_score += bonus;
-                    caps.push(s);
-                }
+        for rule in used.chain(callees.iter().map(|c| c.name.as_str())).filter_map(rule_for_api) {
+            if !caps.iter().any(|c| c == rule.category) {
+                cap_score += match rule.severity {
+                    "high" => 25,
+                    "medium" => 12,
+                    _ => 4,
+                };
+                caps.push(rule.category.to_string());
             }
         }
-        let strings = str_by_fn.remove(&f.address).unwrap_or_default();
+        let mut strings: Vec<String> = Vec::new();
+        for (address, _) in own.iter().flat_map(|f| &f.strings) {
+            let Some(&i) = bin.string_by_va.get(address) else { continue };
+            let short: String = bin.strings()[i].value.chars().take(60).collect();
+            if strings.len() < 4 && !strings.contains(&short) {
+                strings.push(short);
+            }
+        }
         let score = cap_score + strings.len() * 6 + f.xrefs.min(20) * 2 + f.instructions.min(200) / 20;
         let callee_names: Vec<String> = callees.into_iter().take(8).map(|c| c.name).collect();
         scored_fns.push((

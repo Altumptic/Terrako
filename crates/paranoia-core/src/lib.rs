@@ -31,6 +31,8 @@ mod demangle;
 pub mod disasm;
 mod discover;
 mod dwarf;
+pub mod evidence;
+mod facts;
 pub mod firmware;
 mod flirt_sig;
 mod frame;
@@ -81,6 +83,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 pub use demangle::demangle;
+pub use evidence::{Evidence, EvidenceKind};
 pub use frame::{Frame, FrameVar};
 pub use items::{string_name, DataItem, ItemKind};
 pub use loader::detect;
@@ -957,27 +960,30 @@ impl Binary {
         out
     }
 
+    /// The references to `va`. For an import slot, those through its stubs are included and the
+    /// stubs' own jumps left out, so the list says who uses the import.
     pub fn xrefs_to(&self, va: u64) -> Vec<Xref> {
         let Some(a) = &self.analysis else { return Vec::new() };
-        let mut v: Vec<Xref> = a
-            .xrefs
-            .get(&va)
-            .map(|refs| {
-                refs.iter()
-                    .map(|r| {
-                        let f = a.function_containing(r.from);
-                        Xref {
-                            from: r.from,
-                            to: va,
-                            kind: r.kind,
-                            function: f.map(|f| f.address),
-                            function_name: f.map(|f| self.function_name(f)),
-                            text: None,
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let entry = |r: &analysis::XrefRec| {
+            let f = a.function_containing(r.from);
+            Xref {
+                from: r.from,
+                to: va,
+                kind: r.kind,
+                function: f.map(|f| f.address),
+                function_name: f.map(|f| self.function_name(f)),
+                text: None,
+            }
+        };
+        let mut v: Vec<Xref> = a.xrefs.get(&va).map(|refs| refs.iter().map(entry).collect()).unwrap_or_default();
+        if self.import_slots.contains_key(&va) {
+            let stubs: HashSet<u64> = a.functions.iter().filter(|f| f.thunk_slot == Some(va)).map(|f| f.address).collect();
+            v.extend(stubs.iter().filter_map(|s| a.xrefs.get(s)).flatten().map(entry));
+            let through = |x: &Xref| x.function.is_some_and(|f| stubs.contains(&f));
+            if !v.iter().all(through) {
+                v.retain(|x| !through(x));
+            }
+        }
         v.sort_by_key(|x| x.from);
         v.dedup_by_key(|x| x.from);
         // The referencing instruction, like IDA's xrefs dialog shows.

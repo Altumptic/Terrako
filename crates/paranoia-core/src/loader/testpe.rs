@@ -11,6 +11,10 @@ pub struct TestPe {
     pub dll_characteristics: u16,
     /// Data directories: `(RVA, size)`; for the certificate table (4) the first number is a file offset.
     pub dirs: [(u32, u32); 16],
+    /// Whether the section is executable code.
+    pub code: bool,
+    /// Entry point RVA.
+    pub entry: u32,
     /// Contents of the section at `SECTION_RVA`.
     pub data: Vec<u8>,
     /// Bytes placed between the DOS header and the PE signature.
@@ -21,7 +25,16 @@ pub struct TestPe {
 
 impl Default for TestPe {
     fn default() -> Self {
-        TestPe { is64: true, dll_characteristics: 0, dirs: [(0, 0); 16], data: vec![0; 0x200], stub: Vec::new(), tail: Vec::new() }
+        TestPe {
+            is64: true,
+            dll_characteristics: 0,
+            dirs: [(0, 0); 16],
+            code: false,
+            entry: 0,
+            data: vec![0; 0x200],
+            stub: Vec::new(),
+            tail: Vec::new(),
+        }
     }
 }
 
@@ -41,6 +54,7 @@ impl TestPe {
         put16(&mut f, coff + 18, 0x0102);
         let opt = coff + 20;
         put16(&mut f, opt, if self.is64 { 0x20b } else { 0x10b });
+        put32(&mut f, opt + 16, self.entry);
         if self.is64 {
             put32(&mut f, opt + 24, 0x4000_0000); // image base 0x1_4000_0000
             put32(&mut f, opt + 28, 1);
@@ -66,7 +80,7 @@ impl TestPe {
         put32(&mut f, sec + 12, SECTION_RVA);
         put32(&mut f, sec + 16, raw_size as u32);
         put32(&mut f, sec + 20, SECTION_OFFSET as u32);
-        put32(&mut f, sec + 36, 0x4000_0040);
+        put32(&mut f, sec + 36, if self.code { 0x6000_0020 } else { 0x4000_0040 });
         f.extend_from_slice(&self.data);
         f.resize(SECTION_OFFSET + raw_size, 0);
         f.extend_from_slice(&self.tail);
