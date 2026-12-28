@@ -885,7 +885,7 @@ mod tests {
         put32(&mut fixed, 0, 0xfeef_04bd);
         put32(&mut fixed, 8, (10 << 16) | 1);
         put32(&mut fixed, 12, (19041 << 16) | 5);
-        put32(&mut fixed, 16, (10 << 16) | 0);
+        put32(&mut fixed, 16, 10 << 16);
         let strings = [("CompanyName", "Acme \u{202e}Corp"), ("ProductName", "Widget"), ("OriginalFilename", "w.exe")];
         let strings: Vec<Vec<u8>> = strings.iter().map(|(k, v)| vblock(k, &wide(v), true, &[])).collect();
         let table = vblock("040904b0", &[], true, &strings);
