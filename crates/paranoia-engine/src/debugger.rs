@@ -6,7 +6,7 @@
 //! are *static* virtual addresses of the analyzed image; the worker translates
 //! them using the runtime image base (ASLR).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -21,9 +21,14 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     CREATE_THREAD_DEBUG_EVENT, DEBUG_EVENT, EXCEPTION_DEBUG_EVENT, EXIT_PROCESS_DEBUG_EVENT, EXIT_THREAD_DEBUG_EVENT, LOAD_DLL_DEBUG_EVENT,
     OUTPUT_DEBUG_STRING_EVENT, WOW64_CONTEXT, WOW64_CONTEXT_ALL,
 };
-use windows_sys::Win32::System::Threading::{
-    CreateProcessW, TerminateProcess, CREATE_NEW_CONSOLE, DEBUG_ONLY_THIS_PROCESS, PROCESS_INFORMATION, STARTUPINFOW,
-};
+use windows_sys::Win32::System::Threading::{CreateProcessW, TerminateProcess, DEBUG_ONLY_THIS_PROCESS, PROCESS_INFORMATION, STARTUPINFOW};
+
+/// A debugged console program gets a window of its own. Under test it gets a console without a window,
+/// so running the tests does not fill the desktop with terminals.
+#[cfg(not(test))]
+const CONSOLE_FLAG: u32 = windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
+#[cfg(test)]
+const CONSOLE_FLAG: u32 = windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const TRAP_FLAG: u32 = 0x100;
 /// Exception codes a 32-bit (WOW64) debuggee raises for `int3` and the trap flag.
@@ -237,13 +242,18 @@ struct Worker {
     temp_bps: BTreeMap<u64, u8>,
     /// Breakpoint to re-arm after single-stepping off it.
     rearm: Option<u64>,
+    /// User breakpoints taken out of the code; a hit already on its way may still arrive.
+    removed: BTreeSet<u64>,
+    /// The process has been created, so `delta` is known (it is 0 at the preferred base).
+    image_known: bool,
     stepping: bool,
     seen_system_bp: bool,
     /// A WOW64 process raises a second loader breakpoint from its 32-bit side.
     seen_wx86_bp: bool,
     wow64: bool,
-    /// Where the debuggee is stopped: (thread, continue status).
-    stopped: Option<(u32, NTSTATUS)>,
+    /// Where the debuggee is stopped: (thread that raised the event, thread shown and stepped,
+    /// continue status). They differ after "pause", which arrives on a thread made for it.
+    stopped: Option<(u32, u32, NTSTATUS)>,
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -269,7 +279,7 @@ impl Worker {
                 std::ptr::null(),
                 std::ptr::null(),
                 0,
-                DEBUG_ONLY_THIS_PROCESS | CREATE_NEW_CONSOLE,
+                DEBUG_ONLY_THIS_PROCESS | CONSOLE_FLAG,
                 std::ptr::null(),
                 dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
                 &si,
@@ -294,6 +304,8 @@ impl Worker {
             user_bps,
             temp_bps: BTreeMap::new(),
             rearm: None,
+            removed: BTreeSet::new(),
+            image_known: false,
             stepping: false,
             seen_system_bp: false,
             seen_wx86_bp: false,
@@ -340,14 +352,31 @@ impl Worker {
         ok != 0
     }
 
-    /// Writes int3 at a static VA; returns the byte it replaced.
+    /// The program's own byte under a breakpoint of ours at `va`, if we have one there.
+    fn original(&self, va: u64) -> Option<u8> {
+        self.user_bps.get(&va).copied().flatten().or_else(|| self.temp_bps.get(&va).copied())
+    }
+
+    /// Writes int3 at a static VA; returns the byte it covers. Where a breakpoint of ours is
+    /// already, the byte comes from its record: read from memory, the int3 would be taken for the
+    /// program's code and written back over it later.
     fn arm(&self, va: u64) -> Option<u8> {
         let rt = self.rt(va);
-        let orig = *self.read_mem(rt, 1)?.first()?;
-        if orig == 0xcc {
-            return Some(orig);
-        }
+        let orig = match self.original(va) {
+            Some(o) => o,
+            None => *self.read_mem(rt, 1)?.first()?,
+        };
         self.write_byte(rt, 0xcc).then_some(orig)
+    }
+
+    /// Plants a one-shot breakpoint: entry point, "run to", "step over".
+    fn arm_temp(&mut self, va: u64) {
+        match self.arm(va) {
+            Some(b) => {
+                self.temp_bps.insert(va, b);
+            }
+            None => self.log(format!("could not set breakpoint at {va:#x}")),
+        }
     }
 
     fn arm_all(&mut self) {
@@ -388,8 +417,13 @@ impl Worker {
         }
     }
 
-    fn pause(&mut self, tid: u32, reason: String, status: NTSTATUS) {
-        self.stopped = Some((tid, status));
+    /// The static address of the instruction `tid` runs next.
+    fn current_va(&self, tid: u32) -> Option<u64> {
+        self.context(tid).map(|c| (c.pc() as i64).wrapping_sub(self.delta) as u64)
+    }
+
+    fn pause(&mut self, event_tid: u32, tid: u32, reason: String, status: NTSTATUS) {
+        self.stopped = Some((event_tid, tid, status));
         let ctx = self.context(tid);
         let mut sh_regs = Vec::new();
         let mut stack = Vec::new();
@@ -421,7 +455,15 @@ impl Worker {
     }
 
     fn resume(&mut self, step: bool) {
-        let Some((tid, status)) = self.stopped.take() else { return };
+        let Some((event_tid, tid, status)) = self.stopped.take() else { return };
+        // A breakpoint planted on the current instruction but not hit yet is stepped off too.
+        if step && self.rearm.is_none() {
+            self.rearm = self.current_va(tid).filter(|va| self.original(*va).is_some());
+        }
+        // "Run to" the current instruction plants a one-shot where we step off: take it out again.
+        if let Some((va, orig)) = self.rearm.and_then(|va| Some((va, self.original(va)?))) {
+            self.write_byte(self.rt(va), orig);
+        }
         let need_tf = step || self.rearm.is_some();
         if need_tf {
             if let Some(mut c) = self.context(tid) {
@@ -436,7 +478,7 @@ impl Worker {
             sh.reason = String::new();
         }
         // SAFETY: Plain Win32 call with the ids of the event we are stopped at; no pointers.
-        unsafe { ContinueDebugEvent(self.pid, tid, status) };
+        unsafe { ContinueDebugEvent(self.pid, event_tid, status) };
     }
 
     fn handle_cmd(&mut self, cmd: Cmd) -> bool {
@@ -446,13 +488,19 @@ impl Worker {
                 let _ = reply.send(r);
             }
             Cmd::SetBp(va) => {
-                let orig = if self.stopped.is_some() || self.delta != 0 { self.arm(va) } else { None };
+                // Before the process exists, `arm_all` plants it at the creation event.
+                let orig = if self.image_known { self.arm(va) } else { None };
+                self.removed.remove(&va);
                 self.user_bps.insert(va, orig);
                 self.shared.lock().unwrap().breakpoints = self.user_bps.keys().copied().collect();
             }
             Cmd::ClearBp(va) => {
                 if let Some(Some(orig)) = self.user_bps.remove(&va) {
-                    self.write_byte(self.rt(va), orig);
+                    // A one-shot on the same address keeps the int3 planted.
+                    if !self.temp_bps.contains_key(&va) {
+                        self.write_byte(self.rt(va), orig);
+                        self.removed.insert(va);
+                    }
                 }
                 if self.rearm == Some(va) {
                     self.rearm = None;
@@ -475,16 +523,22 @@ impl Worker {
             Cmd::Continue => self.resume(false),
             Cmd::StepInto => self.resume(true),
             Cmd::RunTo(va) => {
-                if let Some(b) = self.arm(va) {
-                    self.temp_bps.insert(va, b);
+                if self.stopped.is_some() {
+                    self.arm_temp(va);
+                    self.resume(false);
                 }
-                self.resume(false);
             }
             Cmd::StepOver => {
                 // Over a call: one-shot breakpoint after it; otherwise a single step.
-                let pc = self.stopped.and_then(|(t, _)| self.context(t)).map(|c| c.pc());
+                let Some((_, tid, _)) = self.stopped else { return true };
+                let pc = self.context(tid).map(|c| c.pc());
+                let here = self.current_va(tid).and_then(|va| Some((va, self.original(va)?)));
                 let call_next = pc.and_then(|pc| {
-                    let bytes = self.read_mem(pc, 16)?;
+                    let mut bytes = self.read_mem(pc, 16)?;
+                    // Read through our own int3, or a call under it would not be seen.
+                    if let (Some(first), Some((_, orig))) = (bytes.first_mut(), here) {
+                        *first = orig;
+                    }
                     let mut d = iced_x86::Decoder::with_ip(if self.wow64 { 32 } else { 64 }, &bytes, pc, iced_x86::DecoderOptions::NONE);
                     let i = d.decode();
                     matches!(i.flow_control(), iced_x86::FlowControl::Call | iced_x86::FlowControl::IndirectCall)
@@ -492,9 +546,8 @@ impl Worker {
                 });
                 match call_next.and_then(|n| self.to_static(n).or(Some((n as i64).wrapping_sub(self.delta) as u64))) {
                     Some(next) => {
-                        if let Some(b) = self.arm(next) {
-                            self.temp_bps.insert(next, b);
-                        }
+                        self.arm_temp(next);
+                        self.rearm = self.rearm.or(here.map(|(va, _)| va));
                         self.resume(false);
                     }
                     None => self.resume(true),
@@ -537,6 +590,7 @@ impl Worker {
                     let info = unsafe { ev.u.CreateProcessInfo };
                     let base = info.lpBaseOfImage as u64;
                     self.delta = base as i64 - args.image_base as i64;
+                    self.image_known = true;
                     if !info.hFile.is_null() {
                         // SAFETY: The debugger owns this file handle (Win32 debugging contract) and closes it once.
                         unsafe { CloseHandle(info.hFile) };
@@ -545,9 +599,7 @@ impl Worker {
                     self.log(format!("Process {} started, image at {base:#x}", self.pid));
                     self.arm_all();
                     if args.break_on_entry && args.entry != 0 {
-                        if let Some(b) = self.arm(args.entry) {
-                            self.temp_bps.insert(args.entry, b);
-                        }
+                        self.arm_temp(args.entry);
                     }
                 }
                 CREATE_THREAD_DEBUG_EVENT => {
@@ -600,10 +652,6 @@ impl Worker {
                             if user.is_some() {
                                 self.rearm = Some(sva);
                             }
-                            // A one-shot hit on a user breakpoint address must keep it armed.
-                            if temp.is_some() && self.user_bps.contains_key(&sva) {
-                                self.rearm = Some(sva);
-                            }
                             let why = if user.is_some() {
                                 "Breakpoint"
                             } else if sva == args.entry {
@@ -611,10 +659,16 @@ impl Worker {
                             } else {
                                 "Reached"
                             };
-                            self.pause(tid, why.into(), DBG_CONTINUE);
+                            self.pause(tid, tid, why.into(), DBG_CONTINUE);
                             continue;
                         }
-                        if !self.seen_system_bp && code == EXCEPTION_BREAKPOINT {
+                        if self.removed.contains(&sva) && self.read_mem(addr, 1).is_some_and(|b| b != [0xcc]) {
+                            // Our int3, cleared while this event was on its way: run the real instruction.
+                            if let Some(mut c) = self.context(tid) {
+                                c.set_pc(addr);
+                                self.set_context(tid, &c);
+                            }
+                        } else if !self.seen_system_bp && code == EXCEPTION_BREAKPOINT {
                             // The loader's initial breakpoint: keep going to the entry point.
                             self.seen_system_bp = true;
                         } else if self.wow64 && !self.seen_wx86_bp && code == WX86_BREAKPOINT {
@@ -622,20 +676,18 @@ impl Worker {
                             self.seen_wx86_bp = true;
                         } else {
                             let t = if self.threads.contains_key(&self.main_tid) { self.main_tid } else { tid };
-                            self.pause(t, "Paused".into(), DBG_CONTINUE);
+                            self.pause(tid, t, "Paused".into(), DBG_CONTINUE);
                             continue;
                         }
                     } else if code == EXCEPTION_SINGLE_STEP || code == WX86_SINGLE_STEP {
                         if let Some(va) = self.rearm.take() {
-                            if self.user_bps.contains_key(&va) {
-                                if let Some(b) = self.arm(va) {
-                                    self.user_bps.insert(va, Some(b));
-                                }
+                            if self.original(va).is_some() {
+                                self.arm(va);
                             }
                         }
                         if self.stepping {
                             self.stepping = false;
-                            self.pause(tid, "Step".into(), DBG_CONTINUE);
+                            self.pause(tid, tid, "Step".into(), DBG_CONTINUE);
                             continue;
                         }
                     } else {
@@ -649,7 +701,8 @@ impl Worker {
                         };
                         status = DBG_EXCEPTION_NOT_HANDLED;
                         if first {
-                            self.pause(tid, format!("{name} {:#010x} at {addr:#x} (first chance)", code as u32), DBG_EXCEPTION_NOT_HANDLED);
+                            let why = format!("{name} {:#010x} at {addr:#x} (first chance)", code as u32);
+                            self.pause(tid, tid, why, DBG_EXCEPTION_NOT_HANDLED);
                             continue;
                         }
                         self.log(format!("{name} {:#010x} at {addr:#x} (second chance)", code as u32));
@@ -733,5 +786,135 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         panic!("the debuggee did not exit");
+    }
+
+    const PING: &str = r"C:\Windows\SysWOW64\ping.exe";
+
+    fn ping(count: u32, image_base: u64, entry: u64, size: u64, breakpoints: Vec<u64>, break_on_entry: bool) -> Debugger {
+        Debugger::start(StartArgs {
+            path: PING.into(),
+            cmdline: format!("-n {count} 127.0.0.1"),
+            image_base,
+            entry,
+            breakpoints,
+            break_on_entry,
+            image_size: size,
+            wow64: true,
+        })
+        .unwrap()
+    }
+
+    /// (preferred base, entry point, image size) of the program; `None` where it is missing.
+    fn ping_image() -> Option<(u64, u64, u64)> {
+        let bin = paranoia_core::Binary::load("ping.exe", std::fs::read(PING).ok()?).unwrap();
+        let info = bin.info();
+        let size = info.sections.iter().map(|x| x.vaddr + x.vsize).max().unwrap_or(0).saturating_sub(info.image_base);
+        Some((info.image_base, info.entry, size))
+    }
+
+    fn command(d: &Debugger, name: &str, va: Option<u64>) -> Snapshot {
+        d.command(name, va).unwrap();
+        wait_paused(d)
+    }
+
+    /// Continues and requires that the program runs to its normal end without stopping again.
+    fn finishes(d: &Debugger) {
+        let end = command(d, "continue", None);
+        assert_eq!((end.state.as_str(), end.exit_code), ("exited", Some(0)), "{end:?}");
+    }
+
+    /// The entry point and the three instructions run after it.
+    fn first_steps(base: u64, entry: u64, size: u64) -> [u64; 4] {
+        let d = ping(1, base, entry, size, vec![], true);
+        let mut at = [wait_paused(&d).pc.expect("at the entry point"); 4];
+        for slot in at.iter_mut().skip(1) {
+            *slot = command(&d, "step_into", None).pc.expect("still in the image");
+        }
+        at
+    }
+
+    #[test]
+    fn a_breakpoint_on_the_entry_point_stops_once() {
+        let Some((base, entry, size)) = ping_image() else { return };
+        let d = ping(1, base, entry, size, vec![entry], true);
+        let s = wait_paused(&d);
+        assert_eq!((s.reason.as_str(), s.pc), ("Breakpoint", Some(entry)), "{s:?}");
+        finishes(&d);
+    }
+
+    #[test]
+    fn run_to_an_address_with_a_breakpoint_stops_once() {
+        let Some((base, entry, size)) = ping_image() else { return };
+        let at = first_steps(base, entry, size);
+        let d = ping(1, base, entry, size, vec![at[3]], true);
+        wait_paused(&d);
+        let s = command(&d, "run_to", Some(at[3]));
+        assert_eq!((s.reason.as_str(), s.pc), ("Breakpoint", Some(at[3])), "{s:?}");
+        assert_ne!(d.read(at[3], 1).unwrap(), [0xcc], "the code was not put back");
+        finishes(&d);
+    }
+
+    /// The first "run to" stops at a breakpoint on the way, leaving its one-shot planted.
+    #[test]
+    fn run_to_again_after_stopping_on_the_way() {
+        let Some((base, entry, size)) = ping_image() else { return };
+        let at = first_steps(base, entry, size);
+        let d = ping(1, base, entry, size, vec![at[1]], true);
+        wait_paused(&d);
+        let s = command(&d, "run_to", Some(at[3]));
+        assert_eq!((s.reason.as_str(), s.pc), ("Breakpoint", Some(at[1])), "{s:?}");
+        let s = command(&d, "run_to", Some(at[3]));
+        assert_eq!((s.reason.as_str(), s.pc), ("Reached", Some(at[3])), "{s:?}");
+        finishes(&d);
+    }
+
+    #[test]
+    fn stepping_from_a_breakpoint_set_on_the_current_instruction() {
+        let Some((base, entry, size)) = ping_image() else { return };
+        let at = first_steps(base, entry, size);
+        let d = ping(1, base, entry, size, vec![], true);
+        wait_paused(&d);
+        assert_eq!(command(&d, "step_into", None).pc, Some(at[1]));
+        d.command("set_bp", Some(at[1])).unwrap();
+        let s = command(&d, "step_into", None);
+        assert_eq!((s.reason.as_str(), s.pc), ("Step", Some(at[2])), "{s:?}");
+        finishes(&d);
+    }
+
+    /// A program loaded where its file asks to be has no address shift; its breakpoints must
+    /// still be planted while it runs.
+    #[test]
+    fn breakpoints_change_while_the_program_runs() {
+        let Some((base, entry, size)) = ping_image() else { return };
+        // Windows picks one base per program and boot: learn it, then claim it as the preferred one.
+        let loaded = {
+            let d = ping(1, base, entry, size, vec![], true);
+            wait_paused(&d).base
+        };
+        let entry = loaded + (entry - base);
+        let d = ping(5, loaded, entry, size, vec![], true);
+        // Step off the entry point first: it runs once, so a breakpoint put there later is never hit.
+        wait_paused(&d);
+        command(&d, "step_into", None);
+        d.command("continue", None).unwrap();
+        let pause = || {
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(d.snapshot().state, "running", "changing a breakpoint must not pause the program");
+            let s = command(&d, "pause", None);
+            assert_eq!(s.reason, "Paused", "{s:?}");
+        };
+        let planted = || d.read(entry, 1).unwrap() == [0xcc];
+        pause();
+        d.command("set_bp", Some(entry)).unwrap();
+        assert!(planted());
+        d.command("continue", None).unwrap();
+        d.command("clear_bp", Some(entry)).unwrap();
+        pause();
+        assert!(!planted(), "a breakpoint cleared while running stayed in the code");
+        d.command("continue", None).unwrap();
+        d.command("set_bp", Some(entry)).unwrap();
+        pause();
+        assert!(planted(), "a breakpoint set while running was never planted");
+        finishes(&d);
     }
 }

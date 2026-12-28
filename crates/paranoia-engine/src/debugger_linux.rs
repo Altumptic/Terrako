@@ -337,6 +337,8 @@ struct Worker {
     temp_bps: BTreeMap<u64, u32>,
     /// Breakpoint (static VA) to re-arm after stepping off it.
     rearm: Option<u64>,
+    /// The user asked for a pause, so the next SIGSTOP is shown rather than swallowed.
+    pause_asked: bool,
     /// Stopped, with the signal to deliver when it continues (0 = none).
     stopped: Option<i32>,
     entry: u64,
@@ -429,6 +431,7 @@ impl Worker {
             user_bps,
             temp_bps: BTreeMap::new(),
             rearm: None,
+            pause_asked: false,
             stopped: Some(0),
             entry: args.entry,
         };
@@ -436,9 +439,7 @@ impl Worker {
         w.log(format!("Process {pid} started, image at {base:#x}"));
         w.arm_all();
         if args.break_on_entry && args.entry != 0 {
-            if let Some(b) = w.arm(args.entry) {
-                w.temp_bps.insert(args.entry, b);
-            }
+            w.arm_temp(args.entry);
         }
         // Run to the entry point (or the first breakpoint) right away, like the Windows debugger.
         w.stopped = Some(0);
@@ -500,15 +501,31 @@ impl Worker {
         }
     }
 
-    /// Plants the breakpoint instruction and returns what it replaced.
+    /// The program's own bytes under a breakpoint of ours at `va`, if we have one there.
+    fn original(&self, va: u64) -> Option<u32> {
+        self.user_bps.get(&va).copied().flatten().or_else(|| self.temp_bps.get(&va).copied())
+    }
+
+    /// Plants the breakpoint instruction and returns what it covers. Where a breakpoint of ours is
+    /// already, the bytes come from its record: read from memory, the breakpoint instruction would
+    /// be taken for the program's code and written back over it later.
     fn arm(&self, va: u64) -> Option<u32> {
         let rt = self.rt(va);
-        let bytes = self.read_mem(rt, arch::BREAK_LEN)?;
-        let orig = bytes.iter().enumerate().fold(0u32, |a, (i, b)| a | (*b as u32) << (8 * i));
-        if bytes == arch::BREAK[..arch::BREAK_LEN] {
-            return Some(orig);
-        }
+        let orig = match self.original(va) {
+            Some(o) => o,
+            None => self.read_mem(rt, arch::BREAK_LEN)?.iter().enumerate().fold(0u32, |a, (i, b)| a | (*b as u32) << (8 * i)),
+        };
         arch::BREAK[..arch::BREAK_LEN].iter().enumerate().all(|(i, b)| self.write_byte(rt + i as u64, *b)).then_some(orig)
+    }
+
+    /// Plants a one-shot breakpoint: entry point, "run to", "step over".
+    fn arm_temp(&mut self, va: u64) {
+        match self.arm(va) {
+            Some(b) => {
+                self.temp_bps.insert(va, b);
+            }
+            None => self.log(format!("could not set breakpoint at {va:#x}")),
+        }
     }
 
     fn arm_all(&mut self) {
@@ -531,8 +548,92 @@ impl Worker {
         r.set(self.pid)
     }
 
+    fn publish_breakpoints(&self) {
+        self.shared.lock().unwrap().breakpoints = self.user_bps.keys().copied().collect();
+    }
+
+    /// The static address of the instruction the stopped program runs next.
+    fn current_va(&self) -> Option<u64> {
+        self.regs().map(|r| (r.pc() as i64).wrapping_sub(self.delta) as u64)
+    }
+
+    /// Continues the stopped tracee, delivering `signal` (0 = none).
+    fn cont(&self, signal: i32) {
+        // SAFETY: Resumes our stopped tracee; the signal number goes as an integer.
+        unsafe { libc::ptrace(libc::PTRACE_CONT, self.pid, std::ptr::null_mut::<libc::c_void>(), signal as usize as *mut libc::c_void) };
+    }
+
+    /// Asks the traced thread to stop. Signalling the thread, not the process, keeps the program's
+    /// other (untraced) threads from being left in a group stop.
+    fn send_stop(&self) {
+        // SAFETY: Signals a thread of our own child process; all arguments are integers.
+        unsafe { libc::syscall(libc::SYS_tgkill, self.pid, self.pid, libc::SIGSTOP) };
+    }
+
+    /// Whether the SIGSTOP the tracee is stopped by was sent by this debugger.
+    fn stop_is_ours(&self) -> bool {
+        // SAFETY: siginfo_t is plain data; zero is a valid value.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        // SAFETY: `info` is a valid siginfo_t for the kernel to fill in.
+        let ok = unsafe {
+            libc::ptrace(libc::PTRACE_GETSIGINFO, self.pid, std::ptr::null_mut::<libc::c_void>(), &mut info as *mut _ as *mut libc::c_void)
+        };
+        // SAFETY: a SIGSTOP sent with tgkill (SI_TKILL) carries the sender's process id.
+        ok == 0 && info.si_code == libc::SI_TKILL && unsafe { info.si_pid() } == std::process::id() as libc::pid_t
+    }
+
+    /// Single-steps and returns the next stop. A SIGSTOP of ours that was still on its way is
+    /// swallowed and the step taken again.
+    fn single_step(&mut self, mut signal: i32) -> Option<i32> {
+        loop {
+            // SAFETY: Resumes our stopped tracee; the signal number goes as an integer.
+            unsafe {
+                libc::ptrace(libc::PTRACE_SINGLESTEP, self.pid, std::ptr::null_mut::<libc::c_void>(), signal as usize as *mut libc::c_void)
+            };
+            let s = wait(self.pid, true)?;
+            if libc::WIFSTOPPED(s) && libc::WSTOPSIG(s) == libc::SIGSTOP && !self.pause_asked && self.stop_is_ours() {
+                signal = 0;
+                continue;
+            }
+            return Some(s);
+        }
+    }
+
+    /// Changes breakpoints. ptrace cannot write to a running tracee, so a running one is stopped,
+    /// changed and continued, and the UI never sees that pause.
+    fn with_tracee_stopped(&mut self, change: impl FnOnce(&mut Self)) {
+        if self.stopped.is_some() {
+            return change(self);
+        }
+        self.send_stop();
+        // Bounded: a tracee that cannot take the signal must not hang the debugger.
+        let status = (0..1000).find_map(|_| {
+            wait(self.pid, false).or_else(|| {
+                std::thread::sleep(Duration::from_millis(1));
+                None
+            })
+        });
+        match status {
+            Some(s) if libc::WIFSTOPPED(s) && libc::WSTOPSIG(s) == libc::SIGSTOP && !self.pause_asked && self.stop_is_ours() => {
+                self.stopped = Some(0);
+                change(self);
+                self.stopped = None;
+                self.cont(0);
+            }
+            // It stopped for a reason of its own first (a breakpoint, a signal, a pause the user
+            // asked for): handle that, then make the change.
+            Some(s) if libc::WIFSTOPPED(s) => {
+                self.on_stop(s);
+                change(self);
+            }
+            Some(s) => self.exited(s),
+            None => change(self),
+        }
+    }
+
     fn pause(&mut self, reason: String, signal: i32) {
         self.stopped = Some(signal);
+        self.pause_asked = false;
         let mut regs_out = Vec::new();
         let mut stack = Vec::new();
         let mut pc = 0;
@@ -564,38 +665,36 @@ impl Worker {
             sh.state = "running".into();
             sh.reason = String::new();
         }
-        let null = std::ptr::null_mut::<libc::c_void>();
-        if let Some(va) = self.rearm.take() {
-            // SAFETY: Resumes our stopped tracee; the signal number goes as an integer.
-            unsafe { libc::ptrace(libc::PTRACE_SINGLESTEP, self.pid, null, sig as usize as *mut libc::c_void) };
-            match wait(self.pid, true) {
+        // The breakpoint to step off first: the one just hit or, when single-stepping, one that
+        // was planted on the current instruction and has not been hit.
+        let over = self.rearm.take().or_else(|| self.current_va().filter(|va| step && self.original(*va).is_some()));
+        if let Some(va) = over {
+            // "Run to" the current instruction plants a one-shot here: take the byte out again.
+            if let Some(orig) = self.original(va) {
+                self.restore(self.rt(va), orig);
+            }
+            match self.single_step(sig) {
                 Some(s) if libc::WIFSTOPPED(s) => {
-                    if self.user_bps.contains_key(&va) {
-                        if let Some(b) = self.arm(va) {
-                            self.user_bps.insert(va, Some(b));
-                        }
+                    if self.original(va).is_some() {
+                        self.arm(va);
                     }
                     if step {
                         self.pause("Step".into(), 0);
-                        return;
+                    } else {
+                        self.cont(0);
                     }
-                    // SAFETY: Resumes our stopped tracee; no pointers.
-                    unsafe { libc::ptrace(libc::PTRACE_CONT, self.pid, null, std::ptr::null_mut::<libc::c_void>()) };
                 }
                 Some(s) => self.exited(s),
                 None => {}
             }
-            return;
-        }
-        let req = if step { libc::PTRACE_SINGLESTEP } else { libc::PTRACE_CONT };
-        // SAFETY: Resumes our stopped tracee; the signal number goes as an integer.
-        unsafe { libc::ptrace(req, self.pid, null, sig as usize as *mut libc::c_void) };
-        if step {
-            match wait(self.pid, true) {
+        } else if step {
+            match self.single_step(sig) {
                 Some(s) if libc::WIFSTOPPED(s) => self.pause("Step".into(), 0),
                 Some(s) => self.exited(s),
                 None => {}
             }
+        } else {
+            self.cont(sig);
         }
     }
 
@@ -624,26 +723,30 @@ impl Worker {
                 };
                 let _ = reply.send(r);
             }
-            Cmd::SetBp(va) => {
-                let orig = if self.stopped.is_some() { self.arm(va) } else { None };
-                self.user_bps.insert(va, orig);
-                self.shared.lock().unwrap().breakpoints = self.user_bps.keys().copied().collect();
-            }
-            Cmd::ClearBp(va) => {
-                if let Some(Some(orig)) = self.user_bps.remove(&va) {
-                    if self.stopped.is_some() {
-                        self.restore(self.rt(va), orig);
+            Cmd::SetBp(va) => self.with_tracee_stopped(|w| {
+                let orig = w.arm(va);
+                if orig.is_none() {
+                    w.log(format!("could not set breakpoint at {va:#x}"));
+                }
+                w.user_bps.insert(va, orig);
+                w.publish_breakpoints();
+            }),
+            Cmd::ClearBp(va) => self.with_tracee_stopped(|w| {
+                if let Some(Some(orig)) = w.user_bps.remove(&va) {
+                    // A one-shot on the same address keeps the instruction planted.
+                    if !w.temp_bps.contains_key(&va) {
+                        w.restore(w.rt(va), orig);
                     }
                 }
-                if self.rearm == Some(va) {
-                    self.rearm = None;
+                if w.rearm == Some(va) {
+                    w.rearm = None;
                 }
-                self.shared.lock().unwrap().breakpoints = self.user_bps.keys().copied().collect();
-            }
+                w.publish_breakpoints();
+            }),
             Cmd::Pause => {
                 if self.stopped.is_none() {
-                    // SAFETY: Sends a signal to our own child process.
-                    unsafe { libc::kill(self.pid, libc::SIGSTOP) };
+                    self.pause_asked = true;
+                    self.send_stop();
                 }
             }
             Cmd::Stop => {
@@ -665,19 +768,29 @@ impl Worker {
             Cmd::Continue => self.resume(false),
             Cmd::StepInto => self.resume(true),
             Cmd::RunTo(va) => {
-                if let Some(b) = self.arm(va) {
-                    self.temp_bps.insert(va, b);
+                if self.stopped.is_some() {
+                    self.arm_temp(va);
+                    self.resume(false);
                 }
-                self.resume(false);
             }
             Cmd::StepOver => {
+                if self.stopped.is_none() {
+                    return;
+                }
                 let pc = self.regs().map(|r| r.pc());
-                let next = pc.and_then(|pc| arch::call_return(pc, &self.read_mem(pc, 16)?));
+                let here = self.current_va().and_then(|va| Some((va, self.original(va)?)));
+                let next = pc.and_then(|pc| {
+                    let mut bytes = self.read_mem(pc, 16)?;
+                    // Read through our own breakpoint, or a call under it would not be seen.
+                    if let Some((_, orig)) = here {
+                        bytes[..arch::BREAK_LEN].copy_from_slice(&orig.to_le_bytes()[..arch::BREAK_LEN]);
+                    }
+                    arch::call_return(pc, &bytes)
+                });
                 match next.map(|n| (n as i64).wrapping_sub(self.delta) as u64) {
                     Some(sva) => {
-                        if let Some(b) = self.arm(sva) {
-                            self.temp_bps.insert(sva, b);
-                        }
+                        self.arm_temp(sva);
+                        self.rearm = self.rearm.or(here.map(|(va, _)| va));
                         self.resume(false);
                     }
                     None => self.resume(true),
@@ -716,6 +829,11 @@ impl Worker {
             return;
         }
         if sig == libc::SIGSTOP {
+            if !self.pause_asked && self.stop_is_ours() {
+                // Left over from a breakpoint change, or from a pause that something else beat.
+                self.cont(0);
+                return;
+            }
             self.pause("Paused".into(), 0);
             return;
         }
@@ -887,6 +1005,139 @@ mod tests {
         d.command("continue", None).unwrap();
         let end = wait_state(&d, &["exited"]);
         assert_eq!(end.exit_code, Some(0), "{end:?}");
+    }
+
+    /// Where `/bin/true` is entered and the three instructions it runs next.
+    fn first_steps(path: &str, image_base: u64, entry: u64, size: u64) -> [u64; 4] {
+        let d = Debugger::start(StartArgs {
+            path: path.into(),
+            cmdline: String::new(),
+            image_base,
+            entry,
+            breakpoints: vec![],
+            break_on_entry: true,
+            image_size: size,
+        })
+        .unwrap();
+        let mut at = [wait_state(&d, &["paused", "exited"]).pc.expect("at the entry point"); 4];
+        for slot in at.iter_mut().skip(1) {
+            d.command("step_into", None).unwrap();
+            *slot = wait_state(&d, &["paused", "exited"]).pc.expect("still in the image");
+        }
+        at
+    }
+
+    /// Starts a system program with these breakpoints; `None` where there is none to debug.
+    #[allow(clippy::type_complexity)]
+    fn system_program(name: &str, args: &str) -> Option<(u64, [u64; 4], impl Fn(Vec<u64>, bool) -> Debugger)> {
+        let path = ["/bin/", "/usr/bin/"].into_iter().map(|d| format!("{d}{name}")).find(|p| std::path::Path::new(p).exists())?;
+        let bin = paranoia_core::Binary::load(name, std::fs::read(&path).ok()?).ok()?;
+        let info = bin.info();
+        if info.arch != HOST_ARCH {
+            return None;
+        }
+        let size = info.sections.iter().map(|x| x.vaddr + x.vsize).max().unwrap_or(0).saturating_sub(info.image_base);
+        let (image_base, entry) = (info.image_base, info.entry);
+        let at = first_steps(&path, image_base, entry, size);
+        let args = args.to_string();
+        let start = move |breakpoints: Vec<u64>, break_on_entry: bool| {
+            Debugger::start(StartArgs {
+                path: path.clone(),
+                cmdline: args.clone(),
+                image_base,
+                entry,
+                breakpoints,
+                break_on_entry,
+                image_size: size,
+            })
+            .unwrap()
+        };
+        Some((entry, at, start))
+    }
+
+    fn command(d: &Debugger, name: &str, va: Option<u64>) -> Snapshot {
+        d.command(name, va).unwrap();
+        wait_state(d, &["paused", "exited"])
+    }
+
+    /// Continues and requires that the program runs to its normal end without stopping again.
+    fn finishes(d: &Debugger) {
+        let end = command(d, "continue", None);
+        assert_eq!((end.state.as_str(), end.exit_code), ("exited", Some(0)), "{end:?}");
+    }
+
+    #[test]
+    fn a_breakpoint_on_the_entry_point_stops_once() {
+        let Some((entry, _, start)) = system_program("true", "") else { return };
+        let d = start(vec![entry], true);
+        let s = wait_state(&d, &["paused", "exited"]);
+        assert_eq!((s.reason.as_str(), s.pc), ("Breakpoint", Some(entry)), "{s:?}");
+        finishes(&d);
+    }
+
+    #[test]
+    fn run_to_an_address_with_a_breakpoint_stops_once() {
+        let Some((_, at, start)) = system_program("true", "") else { return };
+        let d = start(vec![at[3]], true);
+        wait_state(&d, &["paused", "exited"]);
+        let s = command(&d, "run_to", Some(at[3]));
+        assert_eq!((s.reason.as_str(), s.pc), ("Breakpoint", Some(at[3])), "{s:?}");
+        assert_ne!(d.read(at[3], arch::BREAK_LEN).unwrap()[..], arch::BREAK[..arch::BREAK_LEN], "the code was not put back");
+        finishes(&d);
+    }
+
+    /// The first "run to" stops at a breakpoint on the way, leaving its one-shot planted.
+    #[test]
+    fn run_to_again_after_stopping_on_the_way() {
+        let Some((_, at, start)) = system_program("true", "") else { return };
+        let d = start(vec![at[1]], true);
+        wait_state(&d, &["paused", "exited"]);
+        let s = command(&d, "run_to", Some(at[3]));
+        assert_eq!((s.reason.as_str(), s.pc), ("Breakpoint", Some(at[1])), "{s:?}");
+        let s = command(&d, "run_to", Some(at[3]));
+        assert_eq!((s.reason.as_str(), s.pc), ("Reached", Some(at[3])), "{s:?}");
+        finishes(&d);
+    }
+
+    #[test]
+    fn stepping_from_a_breakpoint_set_on_the_current_instruction() {
+        let Some((_, at, start)) = system_program("true", "") else { return };
+        let d = start(vec![], true);
+        wait_state(&d, &["paused", "exited"]);
+        assert_eq!(command(&d, "step_into", None).pc, Some(at[1]));
+        d.command("set_bp", Some(at[1])).unwrap();
+        let s = command(&d, "step_into", None);
+        assert_eq!((s.reason.as_str(), s.pc), ("Step", Some(at[2])), "{s:?}");
+        finishes(&d);
+    }
+
+    #[test]
+    fn breakpoints_change_while_the_program_runs() {
+        let Some((entry, _, start)) = system_program("sleep", "3") else { return };
+        let d = start(vec![], true);
+        // Step off the entry point first: it runs once, so a breakpoint put there later is never hit.
+        wait_state(&d, &["paused", "exited"]);
+        command(&d, "step_into", None);
+        d.command("continue", None).unwrap();
+        let pause = || {
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(d.snapshot().state, "running", "changing a breakpoint must not pause the program");
+            let s = command(&d, "pause", None);
+            assert_eq!(s.reason, "Paused", "{s:?}");
+        };
+        let planted = || d.read(entry, arch::BREAK_LEN).unwrap()[..] == arch::BREAK[..arch::BREAK_LEN];
+        pause();
+        d.command("set_bp", Some(entry)).unwrap();
+        assert!(planted());
+        d.command("continue", None).unwrap();
+        d.command("clear_bp", Some(entry)).unwrap();
+        pause();
+        assert!(!planted(), "a breakpoint cleared while running stayed in the code");
+        d.command("continue", None).unwrap();
+        d.command("set_bp", Some(entry)).unwrap();
+        pause();
+        assert!(planted(), "a breakpoint set while running was never planted");
+        finishes(&d);
     }
 
     #[test]
