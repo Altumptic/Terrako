@@ -141,7 +141,7 @@ function FileColumn() {
         </button>
         {!sigHidden && (
         <div className="sig">
-          <FileSquare sha256={signed} size={160} label={t("sig.label")} />
+          <FileSquare sha256={signed} size={136} label={t("sig.label")} />
           <p className="print-note">{t(file ? "sig.note.decoded" : "sig.note")}</p>
           <div className="sig-actions">
             <button className="btn sm" onClick={() => save(`${info.file_name}.signature.svg`, signatureSvg(signed))}>
@@ -182,6 +182,8 @@ function FunctionColumn({ facts }: { facts: Facts }) {
   const { fn, callees, callers, addr } = facts;
 
   const taken = useMemo(() => new Set(functions.map((f) => f.name)), [functions]);
+  const isEntry = Boolean(fn && info?.entry != null && fn.address === info.entry);
+  const isExport = Boolean(fn && info?.exports?.some((ex) => ex.address === fn.address));
   const explained = useMemo(
     () =>
       fn
@@ -195,11 +197,13 @@ function FunctionColumn({ facts }: { facts: Facts }) {
             xrefs: fn.xrefs,
             library: fn.library,
             isImportThunk: fn.is_import_thunk,
+            isEntry,
+            isExport,
             callees,
             taken,
           })
         : null,
-    [fn, callees, taken],
+    [fn, callees, taken, isEntry, isExport],
   );
 
   // The assistant is optional: its button appears only when the desktop app has an endpoint set.
@@ -298,7 +302,12 @@ function FunctionColumn({ facts }: { facts: Facts }) {
           <h2 id="insp-callers" className="insp-h">
             {t("panel.calledBy")}
           </h2>
-          {direct.length === 0 && <p className="insp-muted">{t("panel.calledBy.none")}{callers.length > 0 && ` ${t("panel.addressTaken")}`}</p>}
+          {direct.length === 0 && (
+            <p className="insp-muted">
+              {t(isEntry ? "panel.calledBy.entry" : isExport ? "panel.calledBy.export" : "panel.calledBy.none")}
+              {callers.length > 0 && ` ${t("panel.addressTaken")}`}
+            </p>
+          )}
           {callerRows.length > 0 && (
             <ul className="plain-list">
               {callerRows.slice(0, 200).map((x) => (

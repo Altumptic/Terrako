@@ -15,6 +15,9 @@ type CliId = (typeof AI_CLIS)[number] | (typeof SHELL_CLIS_WIN)[number] | (typeo
 export function AgentTerminalDialog() {
   const t = useT();
   const open = useStore((s) => s.agentTermOpen);
+  const samplePath = useStore((s) => s.path);
+  const cursor = useStore((s) => s.cursor);
+  const toast = useStore((s) => s.toast);
   const isWin = desktop?.platform === "win32";
   const cliList: readonly CliId[] = [...AI_CLIS, ...(isWin ? SHELL_CLIS_WIN : SHELL_CLIS_UNIX)];
   const [cli, setCli] = useState<CliId>("claude");
@@ -24,11 +27,18 @@ export function AgentTerminalDialog() {
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
   const [output, setOutput] = useState("");
+  const [detected, setDetected] = useState<Record<string, boolean>>({});
   const ref = useRef<HTMLDivElement>(null);
+  const outRef = useRef<HTMLPreElement>(null);
   useModal(ref, open);
 
   useEffect(() => {
     if (!open || !desktop) return;
+    let alive = true;
+    void desktop.agentTerm
+      .detect()
+      .then((d) => alive && setDetected(d))
+      .catch(() => {});
     const off = desktop.agentTerm.on((ev, payload) => {
       if (ev === "data") setOutput((prev) => (prev + String(payload)).slice(-24000));
       if (ev === "exit") {
@@ -39,13 +49,28 @@ export function AgentTerminalDialog() {
     const key = (e: KeyboardEvent) => e.key === "Escape" && useStore.getState().set("agentTermOpen", false);
     window.addEventListener("keydown", key);
     return () => {
+      alive = false;
       off();
       window.removeEventListener("keydown", key);
     };
   }, [open]);
 
+  useEffect(() => {
+    if (outRef.current) outRef.current.scrollTop = outRef.current.scrollHeight;
+  }, [output]);
+
   if (!open || !desktop) return null;
   const close = () => useStore.getState().set("agentTermOpen", false);
+  const sampleDir = samplePath ? samplePath.replace(/[\\/][^\\/]+$/, "") : "";
+  const copyOutput = async () => {
+    if (!output) return;
+    try {
+      await navigator.clipboard.writeText(output);
+      toast(t("common.copied"), "success");
+    } catch {
+      toast(t("common.copyFailed"), "error");
+    }
+  };
 
   const start = async () => {
     setOutput("");
@@ -85,15 +110,23 @@ export function AgentTerminalDialog() {
 
   return (
     <div className="modal-veil" onMouseDown={close}>
-      <div ref={ref} className="modal shortcuts-dialog" role="dialog" aria-modal="true" aria-labelledby="agent-term-title" onMouseDown={(e) => e.stopPropagation()}>
+      <div ref={ref} className="modal agent-term-modal" role="dialog" aria-modal="true" aria-labelledby="agent-term-title" onMouseDown={(e) => e.stopPropagation()}>
         <h2 className="modal-title" id="agent-term-title">
           {t("dlg.agentTerm.title")}
         </h2>
         <StitchDivider kind="fir" className="dialog-band" />
+        <div className="term-meta">
+          <span className="mono">{sampleDir ? t("dlg.agentTerm.cwd", { dir: sampleDir }) : ""}</span>
+          <span>
+            <span className={`term-cli-dot${detected.paranoia ? " ok" : ""}`} aria-hidden="true" />
+            {t(detected.paranoia ? "dlg.agentTerm.cliOk" : "dlg.agentTerm.cliMissing")}
+          </span>
+        </div>
         <div className="pref-buttons">
           <div className="pref-seg" role="radiogroup" aria-label={t("dlg.agentTerm.cli")}>
             {cliList.map((c) => (
               <button key={c} role="radio" aria-checked={cli === c} className={`pref-seg-btn${cli === c ? " on" : ""}`} onClick={() => setCli(c)} disabled={running}>
+                <span className={`term-cli-dot${detected[c] ? " ok" : ""}`} aria-hidden="true" />
                 {c}
               </button>
             ))}
@@ -107,9 +140,30 @@ export function AgentTerminalDialog() {
               {t("dlg.agentTerm.start")}
             </button>
           ) : null}
+          <button type="button" className="btn sm" onClick={() => setOutput("")} disabled={!output}>
+            {t("dlg.agentTerm.clear")}
+          </button>
+          <button type="button" className="btn sm" onClick={() => void copyOutput()} disabled={!output}>
+            {t("common.copy")}
+          </button>
         </div>
-        <pre className="mono small shortcuts-scroll">{output || t(isShell ? "dlg.agentTerm.emptyShell" : "dlg.agentTerm.emptyPrompt")}</pre>
-        <div className="pref-buttons">
+        {!isShell && (
+          <div className="pref-buttons">
+            <button type="button" className="btn sm" disabled={running} onClick={() => setInput(samplePath ? `paranoia triage "${samplePath}"` : "Summarize this binary")}>
+              {t("dlg.agentTerm.quickTriage")}
+            </button>
+            <button type="button" className="btn sm" disabled={running} onClick={() => setInput(samplePath ? `paranoia weaknesses "${samplePath}"` : "Review potential vulnerabilities")}>
+              {t("dlg.agentTerm.quickWeak")}
+            </button>
+            {cursor != null && (
+              <button type="button" className="btn sm" disabled={running} onClick={() => setInput(`Explain function at 0x${cursor.toString(16)}`)}>
+                {t("dlg.agentTerm.quickFn")}
+              </button>
+            )}
+          </div>
+        )}
+        <pre ref={outRef} className="mono small term-out">{output || t(isShell ? "dlg.agentTerm.emptyShell" : "dlg.agentTerm.emptyPrompt")}</pre>
+        <div className="term-prompt-row">
           <input
             className="input"
             aria-label={t("dlg.agentTerm.input")}

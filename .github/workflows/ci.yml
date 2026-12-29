@@ -591,12 +591,13 @@ jobs:
         run: |
           target="${{ matrix.rust_target }}"
           if [ -n "$target" ]; then
-            cargo build --release --locked -p paranoia-engine --target "$target"
+            cargo build --release --locked -p paranoia-engine -p paranoia-cli --target "$target"
             mkdir -p target/release
             cp "target/$target/release/paranoia-engine" target/release/paranoia-engine
-            chmod +x target/release/paranoia-engine
+            cp "target/$target/release/paranoia" target/release/paranoia
+            chmod +x target/release/paranoia-engine target/release/paranoia
           else
-            cargo build --release --locked -p paranoia-engine
+            cargo build --release --locked -p paranoia-engine -p paranoia-cli
           fi
       - name: Build UI (web engine, type-checked bundle)
         working-directory: apps/desktop
@@ -720,8 +721,8 @@ jobs:
               grep -q "resources/engine/paranoia-engine" /tmp/deb-contents.txt
               # Install the .deb cleanly and verify the installed engine and desktop entry.
               sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends "./$deb"
-              test -x /opt/Paranoia/resources/engine/paranoia-engine
-              /opt/Paranoia/resources/engine/paranoia-engine --version
+              test -x /opt/Terrako/resources/engine/paranoia-engine
+              /opt/Terrako/resources/engine/paranoia-engine --version
               test -f /usr/share/applications/paranoia.desktop
               # Extract the AppImage and verify its bundled engine runs.
               chmod +x "$appimage"
@@ -730,27 +731,27 @@ jobs:
               rm -rf "$ai_tmp"
               ;;
             mac)
-              engine="out/${{ matrix.app_dir }}/Paranoia.app/Contents/Resources/engine/paranoia-engine"
+              engine="out/${{ matrix.app_dir }}/Terrako.app/Contents/Resources/engine/paranoia-engine"
               test -x "$engine"
               # An unsigned bundle will not start on Apple Silicon: the app must carry a valid
               # signature (ad-hoc when no Developer ID is configured) and its nested code must
               # verify. This fails the job before a broken .dmg/.zip is published.
-              codesign --verify --deep --strict "out/${{ matrix.app_dir }}/Paranoia.app"
+              codesign --verify --deep --strict "out/${{ matrix.app_dir }}/Terrako.app"
               dmg="out/Terrako-$version-mac-${{ matrix.arch }}.dmg"
               test -f "$dmg"
               test -f "out/Terrako-$version-mac-${{ matrix.arch }}.zip"
               unzip -l "out/Terrako-$version-mac-${{ matrix.arch }}.zip" > /tmp/zip-list.txt
-              grep -q "Paranoia.app/Contents/Resources/engine/paranoia-engine" /tmp/zip-list.txt
+              grep -q "Terrako.app/Contents/Resources/engine/paranoia-engine" /tmp/zip-list.txt
               # Mount the DMG and verify the nested .app signature inside the actual image.
               mnt="$RUNNER_TEMP/paranoia-dmg"
               mkdir -p "$mnt"
               trap 'hdiutil detach "$mnt" -quiet || true' EXIT
               hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
-              codesign --verify --deep --strict "$mnt/Paranoia.app"
+              codesign --verify --deep --strict "$mnt/Terrako.app"
               hdiutil detach "$mnt" -quiet
               trap - EXIT
               if [ "${MACOS_NOTARIZE:-}" = "1" ]; then
-                spctl --assess --type execute --verbose=4 "out/${{ matrix.app_dir }}/Paranoia.app"
+                spctl --assess --type execute --verbose=4 "out/${{ matrix.app_dir }}/Terrako.app"
                 xcrun stapler validate "$dmg"
               fi
               ;;

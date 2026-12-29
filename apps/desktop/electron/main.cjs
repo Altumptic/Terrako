@@ -178,12 +178,20 @@ function handle(channel, fn) {
 
 /** Files the user chose (dialogs, command line, drag & drop, recent list): the only ones the engine may open. */
 const allowedPaths = new Set();
+/** Knowledge-base / Git folders explicitly picked by the user via Browse. */
+const allowedKbDirs = new Set();
 const normPath = (p) => {
   const r = path.resolve(String(p));
   return process.platform === "win32" ? r.toLowerCase() : r;
 };
 function allowPath(p) {
   if (typeof p === "string" && p) allowedPaths.add(normPath(p));
+}
+function allowKbDir(p) {
+  if (typeof p === "string" && p.trim()) allowedKbDirs.add(normPath(p));
+}
+function kbDirAllowed(p) {
+  return typeof p === "string" && Boolean(p.trim()) && allowedKbDirs.has(normPath(p));
 }
 async function pathAllowed(p) {
   if (typeof p !== "string" || !p) return false;
@@ -795,15 +803,17 @@ handle("tools:run", async (_e, tool, filePath) => {
 handle("git:pickStatus", async () => {
   const r = await dialog.showOpenDialog(win, { title: "Select Git knowledge-base folder", properties: ["openDirectory"] });
   if (r.canceled || !r.filePaths[0]) return null;
+  allowKbDir(r.filePaths[0]);
   return gitSync.gitStatus(r.filePaths[0]);
 });
 handle("kb:pickDir", async () => {
   const r = await dialog.showOpenDialog(win, { title: "Choose knowledge-base folder", properties: ["openDirectory", "createDirectory"] });
   if (r.canceled || !r.filePaths[0]) return null;
+  allowKbDir(r.filePaths[0]);
   return r.filePaths[0];
 });
 handle("kb:export", async (_e, dir, extraFiles) => {
-  if (typeof dir !== "string" || !dir.trim()) return { ok: false, error: "Missing folder." };
+  if (!kbDirAllowed(dir)) return { ok: false, error: "Choose the folder with Browse first." };
   const mem = await engine.request({ op: "memory", method: "sync_export", args: { dir } });
   const written = [];
   if (extraFiles && typeof extraFiles === "object") {
@@ -818,7 +828,7 @@ handle("kb:export", async (_e, dir, extraFiles) => {
   return { ok: true, memory: mem, written };
 });
 handle("kb:import", async (_e, dir, sha256) => {
-  if (typeof dir !== "string" || !dir.trim()) return { ok: false, error: "Missing folder." };
+  if (!kbDirAllowed(dir)) return { ok: false, error: "Choose the folder with Browse first." };
   const mem = await engine.request({ op: "memory", method: "sync_import", args: { dir } });
   let annotations = null;
   if (typeof sha256 === "string" && /^[a-f0-9]{12,64}$/i.test(sha256)) {
@@ -832,9 +842,10 @@ handle("kb:import", async (_e, dir, sha256) => {
   }
   return { ok: true, memory: mem, annotations };
 });
-handle("git:init", (_e, dir) => gitSync.gitInit(dir));
-handle("git:statusDir", (_e, dir) => gitSync.gitStatus(dir));
-handle("git:commit", (_e, dir, message) => gitSync.gitCommit(dir, message));
+handle("git:init", (_e, dir) => (kbDirAllowed(dir) ? gitSync.gitInit(dir) : { ok: false, error: "Choose the folder with Browse first." }));
+handle("git:statusDir", (_e, dir) => (kbDirAllowed(dir) ? gitSync.gitStatus(dir) : { ok: false, available: false, error: "Choose the folder with Browse first." }));
+handle("git:commit", (_e, dir, message) => (kbDirAllowed(dir) ? gitSync.gitCommit(dir, message) : { ok: false, error: "Choose the folder with Browse first." }));
+handle("git:log", (_e, dir) => (kbDirAllowed(dir) ? gitSync.gitLog(dir) : { ok: false, commits: [], error: "Choose the folder with Browse first." }));
 
 // Opt-in loopback-only live MCP bridge for external agents working on the open app.
 const liveBridge = liveMcp.createLiveMcpServer({
@@ -853,15 +864,27 @@ const liveBridge = liveMcp.createLiveMcpServer({
 handle("liveMcp:status", () => liveBridge.status());
 handle("liveMcp:set", (_e, enabled, allowWrites) => (enabled ? liveBridge.start({ writes: Boolean(allowWrites) }) : liveBridge.stop().then(() => liveBridge.status())));
 
-// Sandbox-guarded sample run: refuses unless an isolated sandbox is present.
+// Sandbox-guarded sample run: refuses unless an isolated sandbox is present and user confirms.
 handle("sandbox:run", async (_e, filePath) => {
   const target = filePath || [...sessionPaths.values()].at(-1);
   if (!target || !(await pathAllowed(target))) return { ok: false, refused: true, reason: "Path not allowed." };
+  const r = await dialog.showMessageBox(win, {
+    type: "question",
+    title: "Run in sandbox",
+    message: "Launch this file inside an isolated local sandbox (network disabled, read-only)?",
+    detail: policy.debugDetail(target, ""),
+    buttons: ["Cancel", "Launch sandbox"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  if (r.response !== 1) return { ok: false, refused: true, reason: "Cancelled." };
   return sandbox.runInSandbox(target);
 });
 
 // Allowlisted agent CLI check (claude, codex, opencode, gemini).
 handle("agent:allowed", (_e, cmd) => agentTerminal.isAllowedAgent(cmd));
+handle("agent:detect", () => agentTerminal.detectAvailableClis(agentCliPath()));
 
 let activeAgentTerm = null;
 let agentPromptCount = 0;
@@ -892,6 +915,8 @@ handle("agent:start", (_e, cmd) => {
     try { activeAgentTerm.stop(); } catch { /* ignore */ }
     activeAgentTerm = null;
   }
+  const cli = agentCliPath();
+  const samplePath = [...sessionPaths.values()].at(-1) ?? null;
   activeAgentTerm = agentTerminal.startAgentSession(
     cmd,
     currentSampleDir(),
@@ -900,7 +925,7 @@ handle("agent:start", (_e, cmd) => {
       activeAgentTerm = null;
       win?.webContents.send("agent:exit", code);
     },
-    { liveMcp: liveBridge.status().enabled },
+    { liveMcp: liveBridge.status().enabled, cliDir: cli ? path.dirname(cli) : null, samplePath },
   );
   return { ok: true };
 });
@@ -919,6 +944,8 @@ handle("agent:prompt", (_e, cmd, prompt) => {
   }
   const continueSession = cmd === "claude" && agentPromptCount > 0;
   agentPromptCount += 1;
+  const cli = agentCliPath();
+  const samplePath = [...sessionPaths.values()].at(-1) ?? null;
   activeAgentTerm = agentTerminal.runAgentPrompt(
     cmd,
     text,
@@ -928,7 +955,13 @@ handle("agent:prompt", (_e, cmd, prompt) => {
       activeAgentTerm = null;
       win?.webContents.send("agent:exit", code);
     },
-    { liveMcp: liveBridge.status().enabled, continueSession, mcpConfigPath: liveMcpConfigPath() },
+    {
+      liveMcp: liveBridge.status().enabled,
+      continueSession,
+      mcpConfigPath: liveMcpConfigPath(),
+      cliDir: cli ? path.dirname(cli) : null,
+      samplePath,
+    },
   );
   return { ok: true };
 });
@@ -941,13 +974,26 @@ handle("agent:stop", () => {
 });
 
 handle("frida:trace", async (_e, filePath, apis) => {
-  if (!pathAllowed(filePath)) return { ok: false, error: "Path not allowed." };
-  const tmpScript = path.join(os.tmpdir(), `terrako-frida-${Date.now()}.js`);
+  const target = filePath || [...sessionPaths.values()].at(-1);
+  if (!target || !(await pathAllowed(target))) return { ok: false, error: "Path not allowed." };
+  const r = await dialog.showMessageBox(win, {
+    type: "warning",
+    title: "Trace with Frida",
+    message: "Frida runs this program directly on your computer (without a sandbox) to trace API calls.",
+    detail: policy.debugDetail(target, ""),
+    buttons: ["Cancel", "Run with Frida"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  if (r.response !== 1) return { ok: false, cancelled: true, error: "Tracing cancelled." };
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "terrako-frida-"));
+  const tmpScript = path.join(tmpDir, "trace.js");
   try {
     fs.writeFileSync(tmpScript, fridaRunner.buildFridaTraceScript(Array.isArray(apis) ? apis : undefined), "utf8");
-    return await fridaRunner.runFridaTrace(filePath, tmpScript);
+    return await fridaRunner.runFridaTrace(target, tmpScript);
   } finally {
-    try { fs.unlinkSync(tmpScript); } catch { /* ignore */ }
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 });
 

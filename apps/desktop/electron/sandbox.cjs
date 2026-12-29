@@ -28,7 +28,22 @@ function buildWsbConfig(samplePath) {
   ].join("\n");
 }
 
-async function runInSandbox(samplePath, probeFn = detectExternalTools) {
+function buildBwrapArgs(samplePath, existsFn = fs.existsSync) {
+  const abs = path.resolve(samplePath);
+  const args = ["--unshare-all", "--die-with-parent", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"];
+  for (const sysDir of ["/usr", "/bin", "/lib", "/lib64", "/etc/ld.so.cache", "/etc/alternatives"]) {
+    if (existsFn(sysDir)) args.push("--ro-bind", sysDir, sysDir);
+  }
+  args.push("--ro-bind", abs, abs, abs);
+  return args;
+}
+
+function buildFirejailArgs(samplePath) {
+  const abs = path.resolve(samplePath);
+  return ["--quiet", "--net=none", "--private", `--read-only=${abs}`, abs];
+}
+
+async function runInSandbox(samplePath, probeFn = detectExternalTools, execFn = execFile) {
   if (typeof samplePath !== "string" || !samplePath.trim()) {
     return { ok: false, refused: true, reason: "Missing sample path." };
   }
@@ -42,11 +57,13 @@ async function runInSandbox(samplePath, probeFn = detectExternalTools) {
     };
   }
   if (!custom && tools.winSandbox) {
-    const wsbPath = path.join(os.tmpdir(), `terrako-${Date.now()}.wsb`);
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "terrako-wsb-"));
+    const wsbPath = path.join(tmpDir, "sample.wsb");
     fs.writeFileSync(wsbPath, buildWsbConfig(samplePath), "utf8");
     return new Promise((resolve) => {
-      execFile(WIN_SANDBOX_EXE, [wsbPath], { timeout: 10000, windowsHide: true }, (err) => {
+      execFn(WIN_SANDBOX_EXE, [wsbPath], { timeout: 10000, windowsHide: true }, (err) => {
         if (err) {
+          try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
           resolve({ ok: false, refused: false, reason: String(err.message || "Windows Sandbox failed to launch") });
         } else {
           resolve({ ok: true, refused: false, stdout: `Launched Windows Sandbox (network disabled, read-only) with ${wsbPath}` });
@@ -54,9 +71,21 @@ async function runInSandbox(samplePath, probeFn = detectExternalTools) {
       });
     });
   }
+  if (!custom && !tools.bwrap && tools.firejail) {
+    return new Promise((resolve) => {
+      execFn("firejail", buildFirejailArgs(samplePath), { timeout: 5000, windowsHide: true }, (err, stdout, stderr) => {
+        if (err) {
+          resolve({ ok: false, refused: false, reason: String(stderr || err.message || "Firejail execution failed") });
+        } else {
+          resolve({ ok: true, refused: false, stdout: String(stdout || "") });
+        }
+      });
+    });
+  }
   const runner = custom || "bwrap";
+  const args = custom ? [path.resolve(samplePath)] : buildBwrapArgs(samplePath);
   return new Promise((resolve) => {
-    execFile(runner, ["--ro-bind", "/", "/", "--unshare-net", samplePath], { timeout: 5000, windowsHide: true }, (err, stdout, stderr) => {
+    execFn(runner, args, { timeout: 5000, windowsHide: true }, (err, stdout, stderr) => {
       if (err) {
         resolve({ ok: false, refused: false, reason: String(stderr || err.message || "Sandbox execution failed") });
       } else {
@@ -66,4 +95,4 @@ async function runInSandbox(samplePath, probeFn = detectExternalTools) {
   });
 }
 
-module.exports = { runInSandbox, buildWsbConfig };
+module.exports = { runInSandbox, buildWsbConfig, buildBwrapArgs, buildFirejailArgs };

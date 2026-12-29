@@ -114,6 +114,53 @@ fn parse_soname_version(lib: &str) -> Option<(String, String)> {
     }
 }
 
+/// Parses a leading semver-like token (`1.2.3`, `3.0.2`, `1.2.13-rc1`) without regex.
+fn parse_leading_version(s: &str) -> Option<String> {
+    let trimmed = s.trim_start();
+    let end = trimmed.find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')).unwrap_or(trimmed.len());
+    let cand = trimmed[..end].trim_end_matches('.');
+    if cand.len() >= 3 && cand.starts_with(|c: char| c.is_ascii_digit()) && cand.contains('.') && cand.len() <= 32 {
+        Some(cand.to_string())
+    } else {
+        None
+    }
+}
+
+/// Extracts well-known embedded C/C++ library version banners mapped to OSV `OSS-Fuzz` package names.
+fn detect_version_banner(raw: &str) -> Option<(&'static str, String)> {
+    if let Some(pos) = raw.find("OpenSSL ") {
+        if let Some(ver) = parse_leading_version(&raw[pos + "OpenSSL ".len()..]) {
+            return Some(("openssl", ver));
+        }
+    }
+    if let Some(pos) = raw.find("libcurl/") {
+        if let Some(ver) = parse_leading_version(&raw[pos + "libcurl/".len()..]) {
+            return Some(("curl", ver));
+        }
+    }
+    if let Some(pos) = raw.find("SQLite version ") {
+        if let Some(ver) = parse_leading_version(&raw[pos + "SQLite version ".len()..]) {
+            if ver.starts_with("3.") {
+                return Some(("sqlite3", ver));
+            }
+        }
+    }
+    if let Some(pos) = raw.find("libpng version ") {
+        if let Some(ver) = parse_leading_version(&raw[pos + "libpng version ".len()..]) {
+            return Some(("libpng", ver));
+        }
+    }
+    if let Some(pos) = raw.find("zlib ") {
+        let lower = raw.to_ascii_lowercase();
+        if lower.contains("deflate") || lower.contains("inflate") || lower.contains("zlib version") || lower.contains("copyright") {
+            if let Some(ver) = parse_leading_version(&raw[pos + "zlib ".len()..]) {
+                return Some(("zlib", ver));
+            }
+        }
+    }
+    None
+}
+
 impl Binary {
     /// Identifies libraries and versions from Go build info, Rust registry paths in strings,
     /// and imported DLL/SO/dylib modules.
@@ -159,6 +206,19 @@ impl Binary {
                         });
                     }
                 }
+            }
+        }
+
+        // 2b. Embedded C/C++ library version banners mapped to OSV OSS-Fuzz coordinates.
+        for s in self.strings() {
+            if let Some((pkg, ver)) = detect_version_banner(&s.value) {
+                push(DetectedLibrary {
+                    name: pkg.into(),
+                    version: Some(ver),
+                    ecosystem: "OSS-Fuzz".into(),
+                    purl: None,
+                    source: "version-string".into(),
+                });
             }
         }
 
@@ -562,5 +622,22 @@ mod tests {
         assert_eq!(sbom["bomFormat"], "CycloneDX");
         assert_eq!(sbom["specVersion"], "1.5");
         assert!(sbom["components"].as_array().unwrap().iter().any(|c| c["name"] == "serde_json"));
+    }
+
+    #[test]
+    fn detects_embedded_openssl_version_banner() {
+        let mut pe_cfg = TestPe { code: true, ..Default::default() };
+        let banner = b"OpenSSL 3.0.2 15 Mar 2022\0";
+        pe_cfg.data[0x1a0..0x1a0 + banner.len()].copy_from_slice(banner);
+        let mut bin = Binary::load("tls.exe", pe_cfg.build()).expect("parse pe");
+        bin.analyze();
+        let libs = bin.detected_libraries();
+        assert!(
+            libs.iter().any(|l| l.name == "openssl"
+                && l.version.as_deref() == Some("3.0.2")
+                && l.ecosystem == "OSS-Fuzz"
+                && l.source == "version-string"),
+            "{libs:?}"
+        );
     }
 }

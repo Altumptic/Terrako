@@ -95,6 +95,7 @@ export function effectiveHighContrast(p: Prefs): boolean {
 export function applyPrefs(p: Prefs) {
   const root = document.documentElement;
   const setZoom = typeof window !== "undefined" ? (window as { paranoia?: { setZoom?: (f: number) => void } }).paranoia?.setZoom : undefined;
+  root.style.setProperty("--ui-zoom", String(p.scale));
   if (setZoom) {
     setZoom(p.scale);
     root.style.setProperty("--ui-scale", "1");

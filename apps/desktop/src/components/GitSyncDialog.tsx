@@ -16,17 +16,33 @@ export function GitSyncDialog() {
   const lang = useAppearance((s) => s.prefs.lang);
   const [dir, setDir] = useState("");
   const [msg, setMsg] = useState("");
+  const [branch, setBranch] = useState<string | null>(null);
+  const [commits, setCommits] = useState<string[]>([]);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useModal(ref, open);
 
+  const refreshGit = async (folder: string) => {
+    const st = await desktop!.kbSync.gitStatus(folder);
+    setBranch(st.branch ?? null);
+    if (st.ok) {
+      setStatus(st.changes?.length ? st.changes.join("\n") : t("dlg.git.clean"));
+      const lg = await desktop!.kbSync.gitLog(folder, 6);
+      setCommits(lg.ok ? lg.commits : []);
+    } else {
+      setCommits([]);
+      setStatus(st.available ? (st.error ?? t("dlg.git.noRepo")) : t("dlg.git.noGit"));
+    }
+  };
+
   useEffect(() => {
     if (!open) return;
+    if (dir && desktop) void refreshGit(dir);
     const key = (e: KeyboardEvent) => e.key === "Escape" && useStore.getState().set("gitSyncOpen", false);
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [open]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open || !desktop) return null;
   const close = () => useStore.getState().set("gitSyncOpen", false);
@@ -35,9 +51,7 @@ export function GitSyncDialog() {
     const p = await desktop!.kbSync.pickDir();
     if (!p) return;
     setDir(p);
-    const st = await desktop!.kbSync.gitStatus(p);
-    if (st.ok) setStatus(st.changes?.length ? st.changes.join("\n") : t("dlg.git.clean"));
-    else setStatus(st.available ? (st.error ?? t("dlg.git.noRepo")) : t("dlg.git.noGit"));
+    await refreshGit(p);
   };
 
   const exportAll = async () => {
@@ -53,6 +67,8 @@ export function GitSyncDialog() {
         extra[`${stem}.sbom.cdx.json`] = JSON.stringify(sbom, null, 2) + "\n";
         const rep = await session.report(lang);
         extra[`${stem}.report.md`] = rep;
+        const map = await session.structureMap();
+        extra[`${stem}.structure.mmd`] = map.mermaid;
       }
       const res = await desktop!.kbSync.exportAll(dir, extra);
       if (res.ok) {
@@ -94,7 +110,8 @@ export function GitSyncDialog() {
     setBusy(true);
     try {
       const res = await desktop!.kbSync.gitInit(dir);
-      setStatus(res.ok ? (res.output || t("dlg.git.inited")) : (res.error ?? t("dlg.git.err")));
+      if (res.ok) await refreshGit(dir);
+      else setStatus(res.error ?? t("dlg.git.err"));
     } finally {
       setBusy(false);
     }
@@ -105,7 +122,12 @@ export function GitSyncDialog() {
     setBusy(true);
     try {
       const res = await desktop!.kbSync.gitCommit(dir, msg || "Update Terrako knowledge base");
-      setStatus(res.ok ? (res.output || t("dlg.git.committed")) : (res.error ?? t("dlg.git.err")));
+      if (res.ok) {
+        setMsg("");
+        await refreshGit(dir);
+      } else {
+        setStatus(res.error ?? t("dlg.git.err"));
+      }
     } finally {
       setBusy(false);
     }
@@ -142,7 +164,14 @@ export function GitSyncDialog() {
             {t("dlg.git.commit")}
           </button>
         </div>
+        {branch && <p className="muted small mono">{t("dlg.git.branch", { branch })}</p>}
         {status && <pre className="tool-output">{status}</pre>}
+        {commits.length > 0 && (
+          <>
+            <div className="muted small">{t("dlg.git.commits")}</div>
+            <pre className="tool-output">{commits.join("\n")}</pre>
+          </>
+        )}
         <div className="modal-actions">
           <span className="muted small">{t("dlg.escClose")}</span>
           <button type="button" className="btn sm" onClick={close}>

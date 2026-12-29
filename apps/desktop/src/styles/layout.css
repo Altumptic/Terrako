@@ -4,8 +4,15 @@
   position: relative;
   width: 100%;
   height: 100%;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
   background: var(--bg-window);
+}
+.welcome::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 .welcome-top {
   position: sticky;
@@ -28,10 +35,10 @@
   margin: 0 20px;
 }
 .foot-band {
-  margin-top: 40px;
+  margin-top: clamp(12px, 2vh, 22px);
 }
 .foot-band + .welcome-foot {
-  margin-top: 16px;
+  margin-top: 10px;
 }
 .topbar-band {
   margin: 0 20px 8px;
@@ -146,24 +153,24 @@
   min-height: 140px;
 }
 .welcome-inner {
-  max-width: 760px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 24px 24px 56px;
+  padding: clamp(10px, 1.8vh, 20px) 24px clamp(14px, 2vh, 24px);
 }
 .hero {
   text-align: center;
-  padding: 24px 0 28px;
+  padding: clamp(8px, 1.5vh, 18px) 0 clamp(10px, 1.8vh, 20px);
 }
 .hero h1 {
   margin: 0;
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: var(--fs-hero);
+  font-size: clamp(32px, 4.2vh, 42px);
   line-height: 1.1;
   color: var(--text);
 }
 .tagline {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   font-size: var(--fs-lg);
   color: var(--text-2);
 }
@@ -173,7 +180,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 28px;
+  padding: clamp(16px, 2.2vh, 22px) 24px;
   border-radius: var(--radius-panel);
   background: var(--bg-panel);
   cursor: pointer;
@@ -207,8 +214,8 @@
 .welcome-cols {
   display: grid;
   grid-template-columns: 1.4fr 1fr;
-  gap: 40px;
-  margin-top: 40px;
+  gap: 32px;
+  margin-top: clamp(14px, 2.2vh, 24px);
 }
 .w-h {
   display: flex;
@@ -229,6 +236,8 @@
   list-style: none;
   margin: 0;
   padding: 0;
+  max-height: 208px;
+  overflow-y: auto;
 }
 .recent-list li {
   position: relative;
@@ -288,7 +297,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 32px;
+  height: 26px;
   font-size: var(--fs-md);
   color: var(--text);
 }
@@ -298,10 +307,10 @@
 }
 .features {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 24px 40px;
-  margin-top: 48px;
-  padding-top: 32px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin-top: clamp(16px, 2.5vh, 28px);
+  padding-top: clamp(12px, 2vh, 20px);
   border-top: 1px solid var(--line);
 }
 .feature-title {
@@ -1263,15 +1272,22 @@
 .insp {
   min-height: 0;
   min-width: 0;
-  overflow: auto;
-  padding: 16px 0 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 12px 2px 12px 0;
+}
+.insp::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 .insp-empty {
   padding: 8px 0;
   color: var(--text-2);
 }
 .insp-sec {
-  margin: 0 0 28px;
+  margin: 0 0 20px;
 }
 .insp-h,
 .insp-more > summary {
@@ -1353,6 +1369,7 @@
 .plain-name {
   font-weight: 600;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1389,7 +1406,7 @@
   flex-direction: column;
   gap: 2px;
   width: 100%;
-  padding: 10px 14px;
+  padding: 8px 12px;
   border: 0;
   border-radius: var(--radius-btn);
   background: var(--bg-field);
@@ -1703,9 +1720,11 @@
 }
 
 @media (max-width: 900px) {
-  .welcome-cols,
-  .features {
+  .welcome-cols {
     grid-template-columns: 1fr;
+  }
+  .features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1727,7 +1746,7 @@
 .desktop .topbar,
 .desktop .welcome-top {
   -webkit-app-region: drag;
-  padding-right: max(150px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 150px)) + 12px));
+  padding-right: max(calc(154px / var(--ui-zoom, 1)), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 154px)) + 12px));
 }
 /* macOS draws the traffic lights inside the page's top-left corner. */
 .desktop.macos .topbar,

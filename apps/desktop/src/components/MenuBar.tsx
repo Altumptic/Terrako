@@ -128,6 +128,7 @@ export function useMenus(): MenuGroup[] {
           { label: t("m.exportIdc"), disabled: noFile, run: () => st().exportIdc() },
           { label: t("m.exportCsv"), disabled: noFile, run: () => st().exportFunctionsCsv() },
           { label: t("m.exportPseudo"), disabled: noFile, run: () => st().exportAllPseudocode() },
+          ...(desktop ? [{ label: t("m.kbSync"), run: () => st().set("gitSyncOpen", true) } as MenuItem] : []),
           sep,
           { label: t("m.applySig"), disabled: noFile, run: () => st().applySignatures() },
           { label: t("m.makeSig"), disabled: noFile, run: () => st().makeSignatures() },
@@ -269,6 +270,7 @@ export function useMenus(): MenuGroup[] {
               label: t("menu.assistant"),
               items: [
                 { label: t("m.aiTriage"), disabled: noFile, run: () => st().askAssistant("triage") },
+                { label: t("m.aiAgent"), disabled: noFile, run: () => st().askAssistant("agent") },
                 { label: t("m.aiExplain"), disabled: noCursor, run: () => st().askAssistant("explain") },
                 { label: t("m.aiName"), disabled: noCursor, run: () => st().askAssistant("name") },
                 { label: t("m.aiSuspicious"), disabled: noCursor, run: () => st().askAssistant("suspicious") },

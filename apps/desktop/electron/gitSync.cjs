@@ -20,7 +20,16 @@ function runGit(dir, args) {
 async function gitStatus(dir) {
   const res = await runGit(dir, ["status", "--short"]);
   if (!res.ok) return { ok: false, available: !res.stderr.includes("ENOENT"), error: res.stderr.trim() };
-  return { ok: true, available: true, changes: res.stdout.trim().split(/\r?\n/).filter(Boolean) };
+  const branchRes = await runGit(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const branch = branchRes.ok ? branchRes.stdout.trim() : null;
+  return { ok: true, available: true, branch, changes: res.stdout.trim().split(/\r?\n/).filter(Boolean) };
+}
+
+async function gitLog(dir, limit = 8) {
+  const n = Math.max(1, Math.min(30, Number(limit) || 8));
+  const res = await runGit(dir, ["log", "-n", String(n), "--oneline"]);
+  if (!res.ok) return { ok: false, commits: [], error: res.stderr.trim() || res.stdout.trim() };
+  return { ok: true, commits: res.stdout.trim().split(/\r?\n/).filter(Boolean) };
 }
 
 async function gitInit(dir) {
@@ -38,4 +47,4 @@ async function gitCommit(dir, message) {
   return { ok: true, output: com.stdout.trim() };
 }
 
-module.exports = { runGit, gitStatus, gitInit, gitCommit };
+module.exports = { runGit, gitStatus, gitInit, gitCommit, gitLog };

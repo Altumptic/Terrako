@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("paranoia", {
     gitInit: (dir) => ipcRenderer.invoke("git:init", dir),
     gitStatus: (dir) => ipcRenderer.invoke("git:statusDir", dir),
     gitCommit: (dir, message) => ipcRenderer.invoke("git:commit", dir, message),
+    gitLog: (dir, limit) => ipcRenderer.invoke("git:log", dir, limit),
   },
   liveMcp: {
     status: () => ipcRenderer.invoke("liveMcp:status"),
@@ -40,6 +41,7 @@ contextBridge.exposeInMainWorld("paranoia", {
   agentAllowed: (cmd) => ipcRenderer.invoke("agent:allowed", cmd),
   fridaTrace: (filePath, apis) => ipcRenderer.invoke("frida:trace", filePath, apis),
   agentTerm: {
+    detect: () => ipcRenderer.invoke("agent:detect"),
     start: (cmd) => ipcRenderer.invoke("agent:start", cmd),
     prompt: (cmd, text) => ipcRenderer.invoke("agent:prompt", cmd, text),
     write: (text) => ipcRenderer.invoke("agent:write", text),

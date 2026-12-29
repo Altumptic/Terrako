@@ -5,6 +5,8 @@
  */
 
 const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const AI_CLIS = new Set(["claude", "codex", "opencode", "gemini"]);
 const SHELL_CLIS = new Set(["powershell", "cmd", "bash"]);
@@ -27,7 +29,11 @@ function isAiCli(cmd) {
 
 function buildPromptArgs(cmd, prompt, opts = {}) {
   const c = String(cmd || "").trim();
-  const p = String(prompt ?? "");
+  const raw = String(prompt ?? "");
+  const p =
+    opts.samplePath && !raw.includes(opts.samplePath) && c !== "claude"
+      ? `[Open sample in Terrako: ${opts.samplePath}] ${raw}`
+      : raw;
   const extra = [];
   if (c === "claude") {
     if (opts.continueSession) extra.push("--continue");
@@ -42,10 +48,60 @@ function buildPromptArgs(cmd, prompt, opts = {}) {
 
 function buildShellArgs(cmd) {
   const c = String(cmd || "").trim();
-  if (c === "powershell") return ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "-"];
-  if (c === "cmd") return ["/Q", "/K", "prompt $G"];
+  if (c === "powershell") {
+    return [
+      "-NoLogo",
+      "-NoProfile",
+      "-NoExit",
+      "-Command",
+      "[Console]::InputEncoding=[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; function prompt { 'PS ' + (Get-Location) + '> ' }",
+    ];
+  }
+  if (c === "cmd") return ["/Q", "/K", "chcp 65001 >nul && prompt $P$G"];
   if (c === "bash") return [];
   return [];
+}
+
+function findExeOnPath(names) {
+  const dirs = String(process.env.PATH ?? "")
+    .split(path.delimiter)
+    .filter(Boolean);
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      try {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+      } catch {
+        /* ignore unreadable PATH entries */
+      }
+    }
+  }
+  return null;
+}
+
+function detectAvailableClis(paranoiaCliPath) {
+  const isWin = process.platform === "win32";
+  const check = (cmd) => {
+    if (isWin && cmd === "powershell") return Boolean(findExeOnPath(["powershell.exe"]));
+    if (isWin && cmd === "cmd") return Boolean(findExeOnPath(["cmd.exe"]));
+    const names = isWin ? [`${cmd}.exe`, `${cmd}.cmd`, `${cmd}.ps1`] : [cmd];
+    return Boolean(findExeOnPath(names));
+  };
+  const out = {};
+  for (const cmd of ALLOWED_AGENTS) out[cmd] = check(cmd);
+  out.paranoia = Boolean(paranoiaCliPath && fs.existsSync(paranoiaCliPath)) || check("paranoia");
+  out.rea = check("rea");
+  return out;
+}
+
+function buildChildEnv(opts = {}) {
+  const env = { ...process.env };
+  if (opts.cliDir) {
+    env.PATH = `${opts.cliDir}${path.delimiter}${env.PATH ?? ""}`;
+  }
+  if (opts.samplePath) env.TERRAKO_SAMPLE = opts.samplePath;
+  if (opts.liveMcp) env.TERRAKO_MCP_LIVE = "1";
+  return env;
 }
 
 function resolveExecutable(cmd) {
@@ -61,7 +117,7 @@ function startAgentSession(cmd, cwd, onData, onExit, opts = {}) {
   }
   const c = cmd.trim();
   const args = SHELL_CLIS.has(c) ? buildShellArgs(c) : [];
-  const env = opts.liveMcp ? { ...process.env, TERRAKO_MCP_LIVE: "1" } : process.env;
+  const env = buildChildEnv(opts);
   const child = spawn(resolveExecutable(c), args, {
     cwd,
     env,
@@ -85,7 +141,7 @@ function runAgentPrompt(cmd, prompt, cwd, onData, onExit, opts = {}) {
     throw new Error(`Unsupported AI prompt command: ${cmd}`);
   }
   const args = buildPromptArgs(c, prompt, opts);
-  const env = opts.liveMcp ? { ...process.env, TERRAKO_MCP_LIVE: "1" } : process.env;
+  const env = buildChildEnv(opts);
   const child = spawn(resolveExecutable(c), args, {
     cwd,
     env,
@@ -112,6 +168,8 @@ module.exports = {
   isAiCli,
   buildPromptArgs,
   buildShellArgs,
+  buildChildEnv,
+  detectAvailableClis,
   startAgentSession,
   runAgentPrompt,
 };

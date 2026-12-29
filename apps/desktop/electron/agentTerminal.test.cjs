@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isAllowedAgent, isAiCli, buildPromptArgs, startAgentSession, runAgentPrompt } = require("./agentTerminal.cjs");
+const { isAllowedAgent, isAiCli, buildPromptArgs, buildShellArgs, detectAvailableClis, startAgentSession, runAgentPrompt } = require("./agentTerminal.cjs");
 
 test("agentTerminal allows only known agent CLIs and shells", () => {
   assert.equal(isAllowedAgent("claude"), true);
@@ -23,5 +23,11 @@ test("agentTerminal maps AI CLI prompts to non-interactive flags", () => {
   assert.deepEqual(buildPromptArgs("codex", "hi"), ["exec", "hi"]);
   assert.deepEqual(buildPromptArgs("opencode", "hi"), ["run", "hi"]);
   assert.equal(buildPromptArgs("powershell", "dir"), null);
+  assert.deepEqual(buildPromptArgs("codex", "hi", { samplePath: "C:\\a.exe" }), ["exec", "[Open sample in Terrako: C:\\a.exe] hi"]);
+  assert.ok(buildShellArgs("powershell").includes("-NoExit"));
+  assert.ok(buildShellArgs("cmd").some((a) => a.includes("65001")));
+  const avail = detectAvailableClis(null);
+  assert.equal(typeof avail.claude, "boolean");
+  assert.equal(typeof avail.paranoia, "boolean");
   assert.throws(() => runAgentPrompt("powershell", "dir", process.cwd(), () => {}, () => {}), /Unsupported AI prompt/);
 });

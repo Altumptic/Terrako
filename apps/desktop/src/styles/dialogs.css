@@ -602,6 +602,79 @@
   border-color: var(--accent);
   color: var(--accent-light);
 }
+.modal.agent-term-modal {
+  width: min(780px, 94vw);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.term-out {
+  min-height: 240px;
+  max-height: 46vh;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius-ctl);
+  background: var(--bg-field);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+.term-cli-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 999px;
+  background: var(--text-addr);
+  vertical-align: middle;
+}
+.term-cli-dot.ok {
+  background: var(--ok);
+}
+.term-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.term-prompt-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.term-prompt-row .input {
+  flex: 1;
+  min-width: 0;
+}
+.tour-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+.tour-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--veil) 62%, transparent);
+}
+.tour-spotlight {
+  position: fixed;
+  z-index: 81;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 0 0 9999px color-mix(in srgb, var(--veil) 62%, transparent);
+  pointer-events: none;
+  transition: top 160ms ease, left 160ms ease, width 160ms ease, height 160ms ease;
+}
+.tour-card {
+  position: fixed;
+  z-index: 82;
+  width: min(380px, 92vw);
+  margin: 0;
+}
 @media (max-width: 640px) {
   .theme-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));

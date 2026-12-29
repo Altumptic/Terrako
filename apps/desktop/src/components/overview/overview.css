@@ -359,6 +359,120 @@
   width: 200px;
 }
 
+.ab-h-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: var(--sp-3);
+}
+.ab-h-row .ab-h {
+  margin: 0;
+}
+.ab-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.struct-box {
+  margin: 0 0 var(--sp-4);
+  padding: 12px 14px;
+  border-radius: var(--radius-ctl);
+  background: var(--bg-field);
+}
+.struct-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.struct-nodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.format-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin: 0 0 var(--sp-4);
+}
+.format-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-ctl);
+  background: var(--bg-field);
+  font-size: var(--fs-sm);
+}
+.format-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.format-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-seg-active);
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+}
+.format-badge.ok {
+  color: var(--ok);
+}
+.format-details {
+  margin: 6px 0 8px;
+  padding-left: 16px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.cve-list {
+  margin: 6px 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.cve-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-ctl);
+  background: var(--bg-field);
+  font-size: var(--fs-sm);
+}
+.har-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 var(--sp-4);
+  padding: 10px 12px;
+  border-radius: var(--radius-ctl);
+  background: var(--bg-field);
+}
+.har-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.tool-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .ab-ent-bars i {
     transition: height 0.2s;

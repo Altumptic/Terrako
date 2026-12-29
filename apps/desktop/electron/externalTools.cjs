@@ -38,6 +38,8 @@ async function detectExternalTools() {
     ilspycmd,
     diec,
     frida,
+    bwrap,
+    firejail,
     sandbox: bwrap || firejail || winSandbox,
     winSandbox,
   };

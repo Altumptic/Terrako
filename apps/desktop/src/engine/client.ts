@@ -263,8 +263,9 @@ export interface DesktopBridge {
     exportAll(dir: string, extraFiles?: Record<string, string>): Promise<{ ok: boolean; error?: string; written?: string[]; memory?: { functions?: number; sources?: number } }>;
     importAll(dir: string, sha256?: string): Promise<{ ok: boolean; error?: string; memory?: { added?: number; merged?: number; updated?: number }; annotations?: Annotations | null }>;
     gitInit(dir: string): Promise<{ ok: boolean; output?: string; error?: string }>;
-    gitStatus(dir: string): Promise<{ ok: boolean; available: boolean; changes?: string[]; error?: string }>;
+    gitStatus(dir: string): Promise<{ ok: boolean; available: boolean; branch?: string | null; changes?: string[]; error?: string }>;
     gitCommit(dir: string, message: string): Promise<{ ok: boolean; output?: string; error?: string }>;
+    gitLog(dir: string, limit?: number): Promise<{ ok: boolean; commits: string[]; error?: string }>;
   };
   liveMcp: {
     status(): Promise<{ enabled: boolean; port: number; allowWrites: boolean; configPath: string }>;
@@ -278,13 +279,14 @@ export interface DesktopBridge {
   info(): Promise<{ version: string; engine: string; electron: string; platform: string; /** `process.arch` of the shell: x64, arm64, … */ arch: string }>;
   /** One request to GitHub's public release list, only when the user asks. Never downloads anything. */
   checkForUpdates(): Promise<UpdateResult>;
-  checkCves(libs: { name: string; version?: string; ecosystem?: string }[]): Promise<{ ok: boolean; error?: string; results: { name: string; version: string | null; vulns: { id: string; summary: string }[] }[] }>;
-  externalTools(): Promise<{ git: boolean; jadx: boolean; ilspycmd: boolean; diec: boolean; frida: boolean; sandbox: boolean }>;
-  gitPickStatus(): Promise<{ ok: boolean; available: boolean; changes?: string[]; error?: string } | null>;
+  checkCves(libs: { name: string; version?: string; ecosystem?: string }[]): Promise<{ ok: boolean; error?: string; skipped?: number; results: { name: string; version: string | null; vulns: { id: string; summary: string }[] }[] }>;
+  externalTools(): Promise<{ git: boolean; jadx: boolean; ilspycmd: boolean; diec: boolean; frida: boolean; bwrap?: boolean; firejail?: boolean; sandbox: boolean; winSandbox?: boolean }>;
+  gitPickStatus(): Promise<{ ok: boolean; available: boolean; branch?: string | null; changes?: string[]; error?: string } | null>;
   sandboxRun(filePath: string): Promise<{ ok: boolean; refused: boolean; reason?: string; stdout?: string }>;
   agentAllowed(cmd: string): Promise<boolean>;
-  fridaTrace(filePath: string, apis?: string[]): Promise<{ ok: boolean; error?: string; output?: string }>;
+  fridaTrace(filePath: string, apis?: string[]): Promise<{ ok: boolean; cancelled?: boolean; error?: string; output?: string }>;
   agentTerm: {
+    detect(): Promise<Record<string, boolean>>;
     start(cmd: string): Promise<{ ok: boolean; error?: string }>;
     prompt(cmd: string, text: string): Promise<{ ok: boolean; error?: string }>;
     write(text: string): Promise<boolean>;

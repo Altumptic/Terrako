@@ -32,6 +32,7 @@ import { t, useT } from "./i18n";
 import { keyOf } from "./keys";
 import { effectiveKey, eventMatchesBinding } from "./shortcuts";
 import { useAppearance } from "./appearance";
+import { SCALES } from "./prefs";
 import { useStore } from "./store";
 
 /** The plugin command bound to this key press, if any: `[plugin id, command id]`. */
@@ -122,6 +123,22 @@ export function App() {
       } else if ((!kb.console && mod && (key === "`" || e.code === "Backquote")) || eventMatchesBinding(e, effectiveKey("console", kb))) {
         e.preventDefault();
         st.set("consoleOpen", !st.consoleOpen);
+      } else if (mod && !e.altKey && (key === "=" || key === "+" || e.code === "Equal" || e.code === "NumpadAdd")) {
+        e.preventDefault();
+        const cur = useAppearance.getState().prefs.scale;
+        const idx = SCALES.findIndex((s) => s >= cur - 0.001);
+        const next = SCALES[Math.min(SCALES.length - 1, Math.max(0, idx) + 1)];
+        useAppearance.getState().setPrefs({ scale: next });
+      } else if (mod && !e.altKey && (key === "-" || e.code === "Minus" || e.code === "NumpadSubtract")) {
+        e.preventDefault();
+        const cur = useAppearance.getState().prefs.scale;
+        let idx = 0;
+        for (let i = 0; i < SCALES.length; i++) if (SCALES[i] <= cur + 0.001) idx = i;
+        const next = SCALES[Math.max(0, idx - 1)];
+        useAppearance.getState().setPrefs({ scale: next });
+      } else if (mod && !e.altKey && (key === "0" || e.code === "Digit0" || e.code === "Numpad0")) {
+        e.preventDefault();
+        useAppearance.getState().setPrefs({ scale: 1 });
       } else if ((e.target as HTMLElement)?.closest?.('[aria-modal="true"]')) {
         // Keys pressed inside a dialog belong to the dialog, not to the workspace behind it.
         return;
