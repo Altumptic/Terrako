@@ -349,13 +349,22 @@ impl Binary {
             .collect();
 
         // Check missing binary protections reported by the loader.
+        // Windows inbox binaries (e.g. cmd.exe, ping.exe) carry catalog signatures in CatRoot
+        // rather than an embedded PE Security Directory, so lack of an embedded certificate is
+        // not a weakness on them; Force integrity and AppContainer are optional opt-in modes.
         let info = self.info();
+        let parts = self.parts();
+        let is_windows_inbox = parts.version.iter().any(|kv| kv.key.eq_ignore_ascii_case("CompanyName") && kv.value.contains("Microsoft"))
+            && parts.version.iter().any(|kv| kv.key.eq_ignore_ascii_case("ProductName") && kv.value.contains("Windows"));
         for m in &info.mitigations {
-            if !m.enabled && !matches!(m.name.as_str(), "Stripped" | "Encrypted") {
+            let skip = m.enabled
+                || matches!(m.name.as_str(), "Stripped" | "Encrypted" | "Force integrity" | "AppContainer")
+                || (m.name == "Authenticode" && is_windows_inbox);
+            if !skip {
                 findings.push(WeaknessFinding {
                     id: format!("no-{}", m.name.to_ascii_lowercase().replace(' ', "-")),
                     category: WeaknessCategory::MissingProtection,
-                    severity: if matches!(m.name.as_str(), "ASLR" | "DEP" | "NX" | "Stack Canary") {
+                    severity: if matches!(m.name.as_str(), "ASLR" | "DEP" | "DEP / NX" | "NX" | "Stack Canary") {
                         WeaknessSeverity::Medium
                     } else {
                         WeaknessSeverity::Low
@@ -481,5 +490,11 @@ mod tests {
         bin.analyze();
         let rep = bin.weaknesses();
         assert!(rep.findings.iter().any(|f| f.category == WeaknessCategory::MissingProtection));
+        // Optional opt-in flags (Force integrity, AppContainer) must not be reported as vulnerabilities.
+        assert!(
+            rep.findings.iter().all(|f| f.id != "no-force-integrity" && f.id != "no-appcontainer"),
+            "optional opt-in flags should not be findings: {:?}",
+            rep.findings
+        );
     }
 }

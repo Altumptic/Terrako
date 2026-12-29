@@ -1,7 +1,7 @@
 import { ArrowUpRight, Trash2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-import { getBackend, isDesktop } from "../engine/client";
+import { desktop, getBackend, isDesktop } from "../engine/client";
 import { pickFile } from "../files";
 import { useT, type TFunction } from "../i18n";
 import { StitchDivider } from "../stitch/Divider";
@@ -49,6 +49,16 @@ export function Welcome() {
     if (page.current) page.current.scrollTop = 0;
   }, [intro]);
 
+  // Shared first-run flag in %APPDATA%/Paranoia so portable and installed builds never nag twice.
+  useEffect(() => {
+    if (seen || !desktop?.welcomeSeen) return;
+    let alive = true;
+    void desktop.welcomeSeen().then((already) => {
+      if (alive && already) useIntro.getState().close();
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [seen]);
+
   // A file from the command line, a drop or the dialog: the first-run welcome is over.
   useEffect(() => {
     if (loading && !seen) useIntro.getState().close();
@@ -61,7 +71,6 @@ export function Welcome() {
 
   return (
     <div ref={page} className="welcome">
-      <div className="titlebar-drag" />
       <header className="welcome-top">
         <span className="brand static">
           <AppIcon size={28} className="brand-mark" />
@@ -69,7 +78,7 @@ export function Welcome() {
         </span>
         <div className="welcome-tools">
           <ProfileBadge showName />
-          <SettingsMenu only={["file", "help", "settings"]} />
+          <SettingsMenu only={isDesktop ? ["file", "assistant", "help", "settings"] : ["file", "help", "settings"]} />
         </div>
       </header>
       {!intro && <StitchDivider kind="star" className="welcome-band" />}

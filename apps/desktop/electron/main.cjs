@@ -2,7 +2,7 @@
 // privileged (files, the native engine) goes through the narrow bridge in
 // preload.cjs.
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, safeStorage, screen, shell, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, safeStorage, screen, shell, session } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 
@@ -25,23 +25,44 @@ const os = require("node:os");
 
 const isDev = !app.isPackaged && process.env.PARANOIA_DEV_URL;
 const ROOT = path.resolve(__dirname, "..");
-/** The packaged page. Only this exact file gets the bridge; other file:// pages do not. */
-const APP_URL = policy.appUrl(path.join(ROOT, "dist", "index.html"));
+/** The packaged page served over custom app:// so file:// extra privileges stay off (Strata PSB-EX-3 closed). */
+const APP_URL = policy.APP_PAGE_URL;
+const APP_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'";
 const isOwnPage = (url) => (isDev ? typeof url === "string" && url.startsWith(process.env.PARANOIA_DEV_URL) : policy.isAppPage(url, APP_URL));
 
-app.setAppUserModelId("app.paranoia.desktop");
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: policy.APP_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+    },
+  },
+]);
 
-// All local data lives in %APPDATA%\Paranoia (documented in docs/SECURITY-DESIGN.md).
-// Builds before 0.5.1 used the npm package name; move that folder over once.
+app.setAppUserModelId("com.altumptic.terrako");
+
+// All local data lives in %APPDATA%\Terrako (auto-migrates once from legacy Paranoia folder).
 {
-  // PARANOIA_DATA_DIR keeps tests and portable setups out of the real data folder.
-  const dataDir = process.env.PARANOIA_DATA_DIR ? path.resolve(process.env.PARANOIA_DATA_DIR) : path.join(app.getPath("appData"), "Paranoia");
-  const legacy = path.join(app.getPath("appData"), "@paranoia", "desktop");
-  if (!process.env.PARANOIA_DATA_DIR && !fs.existsSync(dataDir) && fs.existsSync(legacy)) {
-    try {
-      fs.renameSync(legacy, dataDir);
-    } catch {
-      /* keep going with a fresh folder */
+  // TERRAKO_DATA_DIR / PARANOIA_DATA_DIR keep tests and portable setups out of the real data folder.
+  const overrideDir = process.env.TERRAKO_DATA_DIR || process.env.PARANOIA_DATA_DIR;
+  const dataDir = overrideDir ? path.resolve(overrideDir) : path.join(app.getPath("appData"), "Terrako");
+  const legacyFolders = [
+    path.join(app.getPath("appData"), "Paranoia"),
+    path.join(app.getPath("appData"), "@paranoia", "desktop"),
+  ];
+  if (!overrideDir && !fs.existsSync(dataDir)) {
+    for (const legacy of legacyFolders) {
+      if (fs.existsSync(legacy)) {
+        try {
+          fs.renameSync(legacy, dataDir);
+          break;
+        } catch {
+          /* keep going with a fresh folder */
+        }
+      }
     }
   }
   app.setPath("userData", dataDir);
@@ -49,13 +70,16 @@ app.setAppUserModelId("app.paranoia.desktop");
 
 /** The native engine binary: bundled in resources when packaged, the cargo build otherwise. */
 function engineExe() {
-  const name = process.platform === "win32" ? "paranoia-engine.exe" : "paranoia-engine";
+  const isWin = process.platform === "win32";
+  const name = isWin ? "terrako-engine.exe" : "terrako-engine";
+  const legacy = isWin ? "paranoia-engine.exe" : "paranoia-engine";
   const candidates = app.isPackaged
-    ? [path.join(process.resourcesPath, "engine", name)]
+    ? [path.join(process.resourcesPath, "engine", name), path.join(process.resourcesPath, "engine", legacy)]
     : [
         path.join(ROOT, "..", "..", "target", "release", name),
         path.join(ROOT, "..", "..", "target", "debug", name),
-        ...(process.env.CARGO_TARGET_DIR ? [path.join(process.env.CARGO_TARGET_DIR, "release", name)] : []),
+        ...(process.env.CARGO_TARGET_DIR ? [path.join(process.env.CARGO_TARGET_DIR, "release", name), path.join(process.env.CARGO_TARGET_DIR, "debug", name)] : []),
+        path.join(ROOT, "..", "..", "target", "release", legacy),
       ];
   return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
 }
@@ -143,7 +167,7 @@ function createWindow() {
   });
 
   if (isDev) win.loadURL(process.env.PARANOIA_DEV_URL);
-  else win.loadFile(path.join(ROOT, "dist", "index.html"));
+  else win.loadURL(APP_URL);
 
   win.webContents.on("did-finish-load", () => {
     if (pendingOpen) {
@@ -402,24 +426,24 @@ function findOnPath(exeNames) {
 
 function agentCliPath() {
   const isWin = process.platform === "win32";
-  const cliName = isWin ? "paranoia.exe" : "paranoia";
+  const cliName = isWin ? "terrako.exe" : "terrako";
   const candidates = [
-    ...(app.isPackaged ? [path.join(process.resourcesPath, "cli", cliName), path.join(process.resourcesPath, "engine", cliName)] : []),
+    ...(app.isPackaged ? [path.join(process.resourcesPath, "engine", cliName), path.join(process.resourcesPath, "cli", cliName)] : []),
     path.join(ROOT, "..", "..", "target", "release", cliName),
     path.join(ROOT, "..", "..", "target", "debug", cliName),
     ...(process.env.CARGO_TARGET_DIR ? [path.join(process.env.CARGO_TARGET_DIR, "release", cliName)] : []),
   ];
-  return candidates.find((p) => fs.existsSync(p)) ?? findOnPath(isWin ? ["paranoia.exe", "paranoia.cmd"] : ["paranoia"]);
+  return candidates.find((p) => fs.existsSync(p)) ?? findOnPath(isWin ? ["terrako.exe", "terrako.cmd", "paranoia.exe"] : ["terrako", "paranoia"]);
 }
 
 handle("agent:status", () => {
   const isWin = process.platform === "win32";
-  const paranoiaPath = agentCliPath();
+  const cliPath = agentCliPath();
   const reaPath = findOnPath(isWin ? ["rea.exe", "rea.cmd", "rea.ps1"] : ["rea"]);
   const dataDir = app.getPath("userData");
   return {
-    paranoiaPath: paranoiaPath ?? (isWin ? "paranoia.exe" : "paranoia"),
-    paranoiaFound: Boolean(paranoiaPath),
+    paranoiaPath: cliPath ?? (isWin ? "terrako.exe" : "terrako"),
+    paranoiaFound: Boolean(cliPath),
     reaPath: reaPath ?? null,
     reaFound: Boolean(reaPath),
     dataDir,
@@ -777,6 +801,24 @@ handle("dialog:svd", async () => {
 
 handle("app:info", () => ({ version: app.getVersion(), engine: engineExe(), electron: process.versions.electron, platform: process.platform, arch: process.arch }));
 
+/** Shared first-run welcome flag in userData so portable and installed builds only show the intro once. */
+const welcomeSeenFile = () => path.join(app.getPath("userData"), "welcome-seen.json");
+handle("welcome:seen", () => {
+  try {
+    return JSON.parse(fs.readFileSync(welcomeSeenFile(), "utf8"))?.seen === true;
+  } catch {
+    return false;
+  }
+});
+ipcMain.on("welcome:mark-seen", (e) => {
+  if (!trusted(e)) return;
+  try {
+    fs.writeFileSync(welcomeSeenFile(), JSON.stringify({ seen: true }), "utf8");
+  } catch {
+    /* ignore read-only data dir */
+  }
+});
+
 handle("app:training-sample", () => {
   const dest = trainingSample.writeTrainingSample(app.getPath("userData"));
   allowPath(dest);
@@ -909,7 +951,7 @@ function liveMcpConfigPath() {
   fs.writeFileSync(p, JSON.stringify(cfg, null, 2), "utf8");
   return p;
 }
-handle("agent:start", (_e, cmd) => {
+handle("agent:start", (_e, cmd, cols, rows) => {
   if (!agentTerminal.isAllowedAgent(cmd)) return { ok: false, error: "Unsupported agent CLI." };
   if (activeAgentTerm) {
     try { activeAgentTerm.stop(); } catch { /* ignore */ }
@@ -925,14 +967,25 @@ handle("agent:start", (_e, cmd) => {
       activeAgentTerm = null;
       win?.webContents.send("agent:exit", code);
     },
-    { liveMcp: liveBridge.status().enabled, cliDir: cli ? path.dirname(cli) : null, samplePath },
+    {
+      ptyHelperPath: engineExe(),
+      cols: Number.isInteger(cols) ? cols : 96,
+      rows: Number.isInteger(rows) ? rows : 26,
+      liveMcp: liveBridge.status().enabled,
+      mcpConfigPath: liveMcpConfigPath(),
+      cliDir: cli ? path.dirname(cli) : null,
+      samplePath,
+    },
   );
-  return { ok: true };
+  return { ok: true, pty: Boolean(activeAgentTerm.pty) };
 });
 handle("agent:write", (_e, text) => {
   if (!activeAgentTerm) return false;
-  activeAgentTerm.write(text);
-  return true;
+  return Boolean(activeAgentTerm.write(text));
+});
+handle("agent:resize", (_e, cols, rows) => {
+  if (!activeAgentTerm || typeof activeAgentTerm.resize !== "function") return false;
+  return Boolean(activeAgentTerm.resize(cols, rows));
 });
 handle("agent:prompt", (_e, cmd, prompt) => {
   if (!agentTerminal.isAiCli(cmd)) return { ok: false, error: "Unsupported AI CLI." };
@@ -1040,17 +1093,28 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
-    // A strict CSP for the packaged page: no remote code, no remote connections, no eval
-    // (console scripts run in a dedicated worker). index.html carries the same policy.
+    // Serve the packaged renderer strictly from dist/ over app://terrako/ with a strict CSP
+    // (no remote code, no remote connections, no eval; console scripts run in a dedicated worker).
     if (!isDev) {
-      session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
-        if (details.resourceType !== "mainFrame") return cb({});
-        cb({
-          responseHeaders: {
-            ...details.responseHeaders,
-            "Content-Security-Policy": ["default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"],
-          },
-        });
+      const distDir = path.join(ROOT, "dist");
+      const indexFile = path.join(distDir, "index.html");
+      protocol.handle(policy.APP_SCHEME, async (request) => {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          return new Response("Method Not Allowed", { status: 405 });
+        }
+        const asset = policy.resolveAppAsset(request.url, distDir);
+        if (!asset) return new Response("Not Found", { status: 404 });
+        try {
+          const body = await fs.promises.readFile(asset.filePath);
+          const headers = {
+            "Content-Type": asset.mime,
+            "X-Content-Type-Options": "nosniff",
+          };
+          if (asset.filePath === indexFile) headers["Content-Security-Policy"] = APP_CSP;
+          return new Response(request.method === "HEAD" ? null : body, { status: 200, headers });
+        } catch {
+          return new Response("Not Found", { status: 404 });
+        }
       });
     }
     // No camera, microphone, notifications, geolocation, …: the app needs none.

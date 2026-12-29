@@ -54,26 +54,26 @@ test("PowerShell reads every quoted word back unchanged", (t) => {
 });
 
 test("PowerShell query lines use the call operator; bash lines do not", () => {
-  const ps = S.reaCommands("powershell", "C:\\Program Files\\Terrako\\paranoia.exe", "C:\\s\\a$(calc).exe", ["mcp", "--root", "C:\\s"]);
+  const ps = S.reaCommands("powershell", "C:\\Program Files\\Terrako\\terrako.exe", "C:\\s\\a$(calc).exe", ["mcp", "--root", "C:\\s"]);
   const queries = ps.split("\n").filter((l) => l.includes(" query "));
   assert.equal(queries.length, 6);
-  for (const l of queries) assert.ok(l.startsWith("& 'C:\\Program Files\\Terrako\\paranoia.exe' query 'C:\\s\\a$(calc).exe' "), l);
+  for (const l of queries) assert.ok(l.startsWith("& 'C:\\Program Files\\Terrako\\terrako.exe' query 'C:\\s\\a$(calc).exe' "), l);
   assert.ok(ps.includes("claude mcp add rea '--' cmd /c npx -y 'rea-agents@7.2.0' mcp"), ps);
-  const sh = S.reaCommands("bash", "/opt/a b/paranoia", "/tmp/x;id/s", ["mcp", "--root", "/tmp/x;id"]);
-  assert.ok(sh.includes("\n'/opt/a b/paranoia' query '/tmp/x;id/s' info"));
-  assert.ok(sh.startsWith("claude mcp add paranoia -- '/opt/a b/paranoia' mcp --root '/tmp/x;id'\n"), sh);
+  const sh = S.reaCommands("bash", "/opt/a b/terrako", "/tmp/x;id/s", ["mcp", "--root", "/tmp/x;id"]);
+  assert.ok(sh.includes("\n'/opt/a b/terrako' query '/tmp/x;id/s' info"));
+  assert.ok(sh.startsWith("claude mcp add terrako -- '/opt/a b/terrako' mcp --root '/tmp/x;id'\n"), sh);
   assert.ok(sh.includes("claude mcp add rea -- npx -y rea-agents@7.2.0 mcp"), sh);
   // The published REA has no Terrako provider: asking for one makes every native analysis fail.
   assert.ok(!/REA_ANALYSIS_PROVIDER|REA_PARANOIA/.test(ps + sh));
 });
 
 test("Claude Code command quotes the root folder", () => {
-  assert.equal(S.claudeCodeCommand("bash", "paranoia", ["mcp", "--root", "/x/$(id)"]), "claude mcp add paranoia -- paranoia mcp --root '/x/$(id)'");
-  assert.equal(S.claudeCodeCommand("powershell", "paranoia", ["mcp", "--root", "D:\\a;b"]), "claude mcp add paranoia '--' paranoia mcp --root 'D:\\a;b'");
+  assert.equal(S.claudeCodeCommand("bash", "terrako", ["mcp", "--root", "/x/$(id)"]), "claude mcp add terrako -- terrako mcp --root '/x/$(id)'");
+  assert.equal(S.claudeCodeCommand("powershell", "terrako", ["mcp", "--root", "D:\\a;b"]), "claude mcp add terrako '--' terrako mcp --root 'D:\\a;b'");
 });
 
 test("a typed command path survives a refresh", () => {
-  assert.equal(S.nextCliPath("C:\\my\\paranoia.exe", true, "paranoia.exe"), "C:\\my\\paranoia.exe");
-  assert.equal(S.nextCliPath("paranoia", false, "/usr/bin/paranoia"), "/usr/bin/paranoia");
-  assert.equal(S.nextCliPath("", true, "/usr/bin/paranoia"), "/usr/bin/paranoia");
+  assert.equal(S.nextCliPath("C:\\my\\terrako.exe", true, "terrako.exe"), "C:\\my\\terrako.exe");
+  assert.equal(S.nextCliPath("terrako", false, "/usr/bin/terrako"), "/usr/bin/terrako");
+  assert.equal(S.nextCliPath("", true, "/usr/bin/terrako"), "/usr/bin/terrako");
 });

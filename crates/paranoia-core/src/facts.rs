@@ -108,7 +108,7 @@ impl Facts {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::loader::testpe::{put32, TestPe, SECTION_RVA};
 

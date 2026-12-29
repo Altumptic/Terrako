@@ -11,15 +11,16 @@ const readline = require("node:readline");
 
 /** A fresh private directory (0700 on Unix) for one run: nothing in it but our files. */
 function privateDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "paranoia-py-"));
+  return fs.mkdtempSync(path.join(os.tmpdir(), "terrako-py-"));
 }
 
-/** Finds a Python 3 interpreter: $PARANOIA_PYTHON, then python, python3, py -3. */
+/** Finds a Python 3 interpreter: $TERRAKO_PYTHON / $PARANOIA_PYTHON, then python, python3, py -3. */
 function findPython() {
   // Look the interpreter up from an empty directory so a stray python.exe in the
   // current folder is never picked up.
   const cwd = privateDir();
   const candidates = [];
+  if (process.env.TERRAKO_PYTHON) candidates.push([process.env.TERRAKO_PYTHON, []]);
   if (process.env.PARANOIA_PYTHON) candidates.push([process.env.PARANOIA_PYTHON, []]);
   candidates.push(["python", []], ["python3", []], ["py", ["-3"]]);
   for (const [exe, pre] of candidates) {
@@ -67,7 +68,7 @@ class PythonRunner {
   /** @param {string} code @param {number} handle engine session @param {number} cursor */
   run(code, handle, cursor) {
     const st = this.status();
-    if (!st.available) throw new Error("Python 3 was not found. Install it from python.org or set PARANOIA_PYTHON to python.exe.");
+    if (!st.available) throw new Error("Python 3 was not found. Install it from python.org or set TERRAKO_PYTHON to python.exe.");
     this.stop();
     // A private directory per run: the module and the script, nobody else's files.
     const dir = privateDir();

@@ -37,7 +37,7 @@ export function AgentConnectDialog() {
 
   const [tab, setTab] = useState<ClientTab>("rea");
   const [status, setStatus] = useState<AgentStatus | null>(null);
-  const [cliPath, setCliPath] = useState("paranoia");
+  const [cliPath, setCliPath] = useState("terrako");
   // A path typed by the person is kept when the dialog is reopened or refreshed.
   const typed = useRef(false);
   const [rootDir, setRootDir] = useState("<path/to/samples>");
@@ -105,7 +105,7 @@ export function AgentConnectDialog() {
   const jsonSnippet = JSON.stringify(
     {
       mcpServers: {
-        paranoia: {
+        terrako: {
           command: cliPath,
           args: mcpArgs,
         },
@@ -119,7 +119,7 @@ export function AgentConnectDialog() {
     {
       mcp: {
         servers: {
-          paranoia: {
+          terrako: {
             type: "local",
             command: [cliPath, ...mcpArgs],
           },
@@ -131,7 +131,7 @@ export function AgentConnectDialog() {
   );
 
   const codexSnippet = [
-    `[mcp_servers.paranoia]`,
+    `[mcp_servers.terrako]`,
     `command = ${tomlString(cliPath)}`,
     `args = [${mcpArgs.map(tomlString).join(", ")}]`,
   ].join("\n");

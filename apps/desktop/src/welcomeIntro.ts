@@ -33,6 +33,12 @@ export const useIntro = create<{ seen: boolean; close(): void; replay(): void }>
     } catch {
       /* not persisted */
     }
+    try {
+      const w = globalThis as { window?: { paranoia?: { markWelcomeSeen?: () => void } } };
+      w.window?.paranoia?.markWelcomeSeen?.();
+    } catch {
+      /* browser build */
+    }
     set({ seen: true });
   },
   replay: () => set({ seen: false }),

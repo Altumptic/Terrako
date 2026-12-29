@@ -6,6 +6,7 @@ import { useProfile } from "../profile";
 import { Sewing } from "../stitch/Sewing";
 import { StitchBand } from "../stitch/StitchBand";
 import { isStill, useIntro } from "../welcomeIntro";
+import { AppIcon } from "./Logo";
 import { ThemePicker } from "./ThemePicker";
 
 /** How long the band and the square take to be sewn. */
@@ -49,7 +50,10 @@ export function WelcomeIntro({ onOpen }: { onOpen: () => void }) {
       <div className="intro-band">
         <StitchBand kind="star" cell={2} />
       </div>
-      <Sewing size={124} ringMs={100} />
+      <div className="intro-emblem">
+        <AppIcon size={40} className="intro-sun" />
+        <Sewing size={116} ringMs={100} />
+      </div>
       <h1 id="intro-title" className="intro-title">
         {t("intro.title")}
       </h1>

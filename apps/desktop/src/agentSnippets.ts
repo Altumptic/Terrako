@@ -28,7 +28,7 @@ export function quoteArg(shell: Shell, arg: string): string {
   return bare ? arg : powershellLiteral(arg);
 }
 
-export function claudeCodeCommand(shell: Shell, cliPath: string, mcpArgs: string[], name = "paranoia"): string {
+export function claudeCodeCommand(shell: Shell, cliPath: string, mcpArgs: string[], name = "terrako"): string {
   return ["claude", "mcp", "add", name, ...["--", cliPath, ...mcpArgs].map((a) => quoteArg(shell, a))].join(" ");
 }
 

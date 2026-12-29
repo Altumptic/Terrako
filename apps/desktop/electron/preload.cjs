@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld("paranoia", {
   pdbDialog: () => ipcRenderer.invoke("dialog:pdb"),
   svdDialog: () => ipcRenderer.invoke("dialog:svd"),
   info: () => ipcRenderer.invoke("app:info"),
+  welcomeSeen: () => ipcRenderer.invoke("welcome:seen"),
+  markWelcomeSeen: () => ipcRenderer.send("welcome:mark-seen"),
   checkForUpdates: () => ipcRenderer.invoke("update:check"),
   checkCves: (libs) => ipcRenderer.invoke("osv:check", libs),
   externalTools: () => ipcRenderer.invoke("tools:external"),
@@ -42,9 +44,10 @@ contextBridge.exposeInMainWorld("paranoia", {
   fridaTrace: (filePath, apis) => ipcRenderer.invoke("frida:trace", filePath, apis),
   agentTerm: {
     detect: () => ipcRenderer.invoke("agent:detect"),
-    start: (cmd) => ipcRenderer.invoke("agent:start", cmd),
+    start: (cmd, cols, rows) => ipcRenderer.invoke("agent:start", cmd, cols, rows),
     prompt: (cmd, text) => ipcRenderer.invoke("agent:prompt", cmd, text),
     write: (text) => ipcRenderer.invoke("agent:write", text),
+    resize: (cols, rows) => ipcRenderer.invoke("agent:resize", cols, rows),
     stop: () => ipcRenderer.invoke("agent:stop"),
     on: (cb) => {
       const hData = (_e, chunk) => cb("data", chunk);

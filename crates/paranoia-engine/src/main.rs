@@ -34,6 +34,7 @@ mod debugger;
 // The GDB remote protocol client works on every platform: it only needs a socket.
 #[path = "debugger_gdb.rs"]
 mod gdb;
+mod pty;
 
 use paranoia_core::api::Session;
 use paranoia_core::firmware::RawOptions;
@@ -565,13 +566,18 @@ fn main() {
     // Panics are reported to the UI as errors; keep stderr quiet in release builds.
     std::panic::set_hook(Box::new(|info| eprintln!("engine panic: {info}")));
 
-    let mut args = std::env::args().skip(1);
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.first().map(String::as_str) == Some("--pty") {
+        pty::run(&raw_args[1..]);
+        return;
+    }
+    let mut args = raw_args.into_iter();
     let mut store_path = None;
     while let Some(a) = args.next() {
         if a == "--store" {
             store_path = args.next();
         } else if a == "--version" {
-            println!("paranoia-engine {} ({})", env!("CARGO_PKG_VERSION"), env!("PARANOIA_COMMIT"));
+            println!("terrako-engine {} ({})", env!("CARGO_PKG_VERSION"), env!("PARANOIA_COMMIT"));
             return;
         }
     }

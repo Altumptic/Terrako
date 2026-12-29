@@ -1,11 +1,64 @@
 // Security rules for the main process, kept free of Electron so they can be unit-tested
 // (policy.test.cjs). main.cjs applies them to every IPC request.
 
-const { pathToFileURL } = require("node:url");
+const path = require("node:path");
+
+const APP_SCHEME = "app";
+const APP_HOST = "terrako";
+const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
+const APP_PAGE_URL = `${APP_ORIGIN}/index.html`;
+
+const ASSET_MIMES = Object.freeze({
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".wasm": "application/wasm",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+});
 
 /** The URL of the packaged page, without hash or query. */
-function appUrl(indexHtml) {
-  return pathToFileURL(indexHtml).href;
+function appUrl() {
+  return APP_PAGE_URL;
+}
+
+/**
+ * Resolves a custom `app://terrako/...` request strictly inside `distDir`.
+ * Refuses traversal, backslashes, NUL bytes, other hosts, and unknown file types.
+ */
+function resolveAppAsset(requestUrl, distDir) {
+  if (typeof requestUrl !== "string") return null;
+  if (/(?:^|[\\/])\.\.(?:[\\/]|$)|%2e%2e|%5c|\\|\0/i.test(requestUrl)) return null;
+  let u;
+  try {
+    u = new URL(requestUrl);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== `${APP_SCHEME}:` || u.hostname !== APP_HOST) return null;
+  let pathname;
+  try {
+    pathname = decodeURIComponent(u.pathname);
+  } catch {
+    return null;
+  }
+  if (pathname.includes("\0") || pathname.includes("\\")) return null;
+  const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  if (!rel || rel.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) return null;
+  const root = path.resolve(distDir);
+  const filePath = path.resolve(root, rel);
+  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+  if (!filePath.startsWith(prefix)) return null;
+  const mime = ASSET_MIMES[path.extname(filePath).toLowerCase()];
+  if (!mime) return null;
+  return { filePath, mime };
 }
 
 /** Whether `url` is the app's own page (any hash or query), and nothing else on disk. */
@@ -149,4 +202,4 @@ function debugDetail(file, cmdline) {
   );
 }
 
-module.exports = { appUrl, isAppPage, externalAllowed, storeMethodAllowed, memoryMethodAllowed, recentAddAllowed, titleBarOverlaySupported, debugDetail, rawOptions, RAW_ARCHES, gdbTarget, gdbDetail, WINDOW_COLORS, windowColors, parseWindowColors };
+module.exports = { APP_SCHEME, APP_HOST, APP_ORIGIN, APP_PAGE_URL, appUrl, resolveAppAsset, isAppPage, externalAllowed, storeMethodAllowed, memoryMethodAllowed, recentAddAllowed, titleBarOverlaySupported, debugDetail, rawOptions, RAW_ARCHES, gdbTarget, gdbDetail, WINDOW_COLORS, windowColors, parseWindowColors };

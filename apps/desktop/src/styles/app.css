@@ -755,25 +755,32 @@ textarea {
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   height: 32px;
   padding: 0 14px;
   border-radius: var(--radius-btn);
   border: 1px solid var(--line-2);
   background: var(--bg-2);
+  font-weight: var(--fw-medium);
   cursor: pointer;
   transition:
-    background 0.15s,
-    border-color 0.15s,
-    transform 0.08s;
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 100ms ease;
   white-space: nowrap;
 }
-.btn:hover {
+.btn:hover:not(:disabled) {
   background: var(--bg-4);
   border-color: var(--line-strong);
 }
-.btn:active {
-  transform: translateY(1px);
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .btn.primary {
   background: var(--accent);
@@ -781,7 +788,7 @@ textarea {
   color: var(--accent-ink);
   font-weight: var(--fw-semibold);
 }
-.btn.primary:hover {
+.btn.primary:hover:not(:disabled) {
   background: var(--accent-2);
 }
 .btn.ghost {
@@ -983,6 +990,16 @@ textarea {
   from {
     opacity: 0;
     transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
   }
   to {
     opacity: 1;

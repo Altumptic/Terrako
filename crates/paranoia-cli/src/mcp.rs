@@ -61,8 +61,9 @@ struct LiveBridge {
 
 impl LiveBridge {
     fn from_disk() -> Option<Self> {
-        let dir = std::env::var_os("PARANOIA_DATA_DIR")
+        let dir = std::env::var_os("TERRAKO_DATA_DIR")
             .filter(|v| !v.is_empty())
+            .or_else(|| std::env::var_os("PARANOIA_DATA_DIR").filter(|v| !v.is_empty()))
             .map(PathBuf::from)
             .or_else(|| default_workspace().and_then(|p| p.parent().map(Path::to_path_buf)))?;
         let text = std::fs::read_to_string(dir.join("live-app.json")).ok()?;
@@ -102,7 +103,7 @@ impl LiveBridge {
     }
 }
 
-/// Where the desktop app keeps its workspace (Electron's `appData` + `Paranoia`, a folder name that is kept from before the rename).
+/// Where the desktop app keeps its workspace (`appData/Terrako`, falling back to legacy `Paranoia` if not migrated yet).
 pub fn default_workspace() -> Option<PathBuf> {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let dir = if cfg!(windows) {
@@ -112,7 +113,13 @@ pub fn default_workspace() -> Option<PathBuf> {
     } else {
         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))?
     };
-    Some(dir.join("Paranoia").join("workspace.redb"))
+    let modern = dir.join("Terrako").join("workspace.redb");
+    let legacy = dir.join("Paranoia").join("workspace.redb");
+    if modern.exists() || !legacy.exists() {
+        Some(modern)
+    } else {
+        Some(legacy)
+    }
 }
 
 struct Loaded {
@@ -301,7 +308,7 @@ impl Server {
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": { "name": "paranoia", "title": "Terrako", "version": env!("CARGO_PKG_VERSION") },
+                    "serverInfo": { "name": "terrako", "title": "Terrako", "version": env!("CARGO_PKG_VERSION") },
                     "instructions": instructions,
                 }))
             }
@@ -1940,7 +1947,7 @@ mod tests {
         let r =
             s.handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
         assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
-        assert_eq!(r["result"]["serverInfo"]["name"], "paranoia");
+        assert_eq!(r["result"]["serverInfo"]["name"], "terrako");
         // Unknown revisions get our newest one.
         let r =
             s.handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "initialize", "params": { "protocolVersion": "1999-01-01" } })).unwrap();

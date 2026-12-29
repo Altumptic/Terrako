@@ -432,7 +432,13 @@ impl Lifter {
                 e => e,
             },
             (4, _) if signed => a64::sx32(e),
-            (4, _) => a64::zx32(e),
+            (4, _) => {
+                if a64::is_zx32(&e) {
+                    e
+                } else {
+                    a64::zx32(e)
+                }
+            }
             (1 | 2, _) if signed => a64::sign_extend(e, size as u8 * 8, 64),
             (1 | 2, _) => Expr::Bin("&", Box::new(e), Box::new(Expr::Const((1i64 << (size * 8)) - 1))),
             _ => e,
@@ -455,7 +461,7 @@ impl Lifter {
         // The high half is prepared by `xor edx, edx` / `mov edx, 0` (unsigned) or by `cdq` / `cqo` (signed), not
         // necessarily right before the division: the compiler may put other instructions in between, as long as they
         // leave `rdx` (and, for the sign extension, `rax`) alone.
-        let prepared = before.iter().rev().take(12).find_map(|ins| {
+        let prepared = before.iter().rev().take(24).find_map(|ins| {
             let m = ins.mnemonic();
             let op0 = (ins.op_count() > 0 && ins.op_kind(0) == OpKind::Register).then(|| ins.op_register(0).full_register());
             if signed && m == if size == 8 { Mnemonic::Cqo } else { Mnemonic::Cdq } {
@@ -662,10 +668,13 @@ impl Lifter {
         Some(vec![Kind::Assign { def: v, ver: 0, expr: Expr::Bin("|", Box::new(keep), Box::new(select)), width: self.bits as u8 }])
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn lift(
         &self,
         i: &Ins,
         before: &[Ins],
+        after: &[Ins],
+        succ_first: Option<&Ins>,
         flags: Option<&(Expr, Expr, bool)>,
         carry: Option<&(Expr, Expr)>,
         info: &mut InstructionInfoFactory,
@@ -801,7 +810,39 @@ impl Lifter {
                 return vec![assign(v, w, Const(0))];
             }
         }
+        let mem_flags_dead = || {
+            let flags_overwritten = after
+                .iter()
+                .chain(succ_first)
+                .find(|n| n.condition_code() != iced_x86::ConditionCode::None || n.rflags_read() != 0 || n.rflags_modified() != 0)
+                .is_some_and(|n| n.condition_code() == iced_x86::ConditionCode::None && n.rflags_read() == 0 && n.rflags_modified() != 0);
+            flags_overwritten
+                || after.iter().all(|n| n.condition_code() == iced_x86::ConditionCode::None && n.rflags_read() == 0)
+                    && after.last().is_some_and(|n| matches!(n.mnemonic(), Mnemonic::Ret | Mnemonic::Call | Mnemonic::Jmp))
+        };
         let bin = |op: &'static str| -> Option<Vec<Kind>> {
+            if i.op_kind(0) == OpKind::Memory && !i.has_lock_prefix() && matches!(op, "+" | "-" | "&" | "|" | "^") {
+                let size = i.memory_size().size();
+                if matches!(size, 1 | 2 | 4 | 8) {
+                    let addr = self.mem(i);
+                    let rhs = self.operand(i, 1);
+                    if op == "&" && rhs == Const(0) {
+                        // `and [mem], 0` is MSVC's compact zero-store; flags are always ZF=1, SF=0, CF=0, OF=0.
+                        return Some(vec![
+                            Kind::Store { size: size as u8, addr, val: Const(0) },
+                            Kind::Flags { test: true, a: Const(0), b: Const(0) },
+                        ]);
+                    }
+                    // For general memory-dest ALU (`add [mem], reg`, `sub [mem], imm`, `or [mem], imm`),
+                    // lift when no later instruction (or unique fallthrough successor's first instruction)
+                    // reads the flags it sets before another flag-setter overwrites them.
+                    if mem_flags_dead() {
+                        let cur = Expr::Load(size as u8, Box::new(addr.clone()));
+                        return Some(vec![Kind::Store { size: size as u8, addr, val: Bin(op, Box::new(cur), Box::new(rhs)) }]);
+                    }
+                }
+                return None;
+            }
             let Some((v, w)) = self.full_def(i) else {
                 // `add al, cl` and the like: the low byte (or word) changes and the rest of the register stays
                 let r = i.op_register(0);
@@ -1000,14 +1041,38 @@ impl Lifter {
             Mnemonic::Imul if i.op_count() == 3 => {
                 self.full_def(i).map(|(v, w)| vec![assign(v, w, Bin("*", Box::new(self.operand(i, 1)), Box::new(self.operand(i, 2))))])
             }
-            Mnemonic::Inc => self
-                .full_def(i)
-                .map(|(v, w)| vec![assign(v, w, Bin("+", Box::new(self.operand(i, 0)), Box::new(Const(1))))])
-                .or_else(|| self.narrow(i, true, &|old, _, _| Bin("+", Box::new(old), Box::new(Const(1))))),
-            Mnemonic::Dec => self
-                .full_def(i)
-                .map(|(v, w)| vec![assign(v, w, Bin("-", Box::new(self.operand(i, 0)), Box::new(Const(1))))])
-                .or_else(|| self.narrow(i, true, &|old, _, _| Bin("-", Box::new(old), Box::new(Const(1))))),
+            Mnemonic::Inc => {
+                if i.op_kind(0) == OpKind::Memory
+                    && !i.has_lock_prefix()
+                    && matches!(i.memory_size().size(), 1 | 2 | 4 | 8)
+                    && mem_flags_dead()
+                {
+                    let size = i.memory_size().size() as u8;
+                    let addr = self.mem(i);
+                    let cur = Expr::Load(size, Box::new(addr.clone()));
+                    Some(vec![Kind::Store { size, addr, val: Bin("+", Box::new(cur), Box::new(Const(1))) }])
+                } else {
+                    self.full_def(i)
+                        .map(|(v, w)| vec![assign(v, w, Bin("+", Box::new(self.operand(i, 0)), Box::new(Const(1))))])
+                        .or_else(|| self.narrow(i, true, &|old, _, _| Bin("+", Box::new(old), Box::new(Const(1)))))
+                }
+            }
+            Mnemonic::Dec => {
+                if i.op_kind(0) == OpKind::Memory
+                    && !i.has_lock_prefix()
+                    && matches!(i.memory_size().size(), 1 | 2 | 4 | 8)
+                    && mem_flags_dead()
+                {
+                    let size = i.memory_size().size() as u8;
+                    let addr = self.mem(i);
+                    let cur = Expr::Load(size, Box::new(addr.clone()));
+                    Some(vec![Kind::Store { size, addr, val: Bin("-", Box::new(cur), Box::new(Const(1))) }])
+                } else {
+                    self.full_def(i)
+                        .map(|(v, w)| vec![assign(v, w, Bin("-", Box::new(self.operand(i, 0)), Box::new(Const(1))))])
+                        .or_else(|| self.narrow(i, true, &|old, _, _| Bin("-", Box::new(old), Box::new(Const(1)))))
+                }
+            }
             Mnemonic::Neg => self
                 .full_def(i)
                 .map(|(v, w)| vec![assign(v, w, Expr::Un("-", Box::new(self.operand(i, 0))))])
@@ -1363,10 +1428,12 @@ pub(crate) fn build_switches(
             let first = stmts.len();
             // a rotate changes CF and OF only: ZF and SF still describe the instruction before it
             let after = &insns[at + 1..];
+            let succ_first =
+                (after.is_empty() && succs.len() == 1).then(|| blocks.get(&succs[0].to).and_then(|(v, _)| v.first())).flatten();
             let sets_flags = i.rflags_modified() != 0 && (!matches!(i.mnemonic(), Mnemonic::Rol | Mnemonic::Ror) || only_carry_read(after));
             let is_push = i.mnemonic() == Mnemonic::Push;
             let carry_in = carry.as_ref().map(|c| c.0.clone());
-            let mut lifted_now = lifter.lift(i, &before, compare.as_ref().map(|c| &c.0), carry_in.as_ref(), &mut info);
+            let mut lifted_now = lifter.lift(i, &before, after, succ_first, compare.as_ref().map(|c| &c.0), carry_in.as_ref(), &mut info);
             // `bt x, n; jb`, `stc`: they compute nothing but the carry flag, and what reads it must not find an older compare
             if lifted_now.is_empty() && sets_flags {
                 lifted_now.push(match lifter.carry_source(i) {

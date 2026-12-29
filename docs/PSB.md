@@ -74,7 +74,7 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | Auto-update only from a signed channel | ➖ | No auto-update. A user-started check tells you a newer release exists and opens its page; download and verification stay manual |
 | No debug builds on stable | ✅ | DevTools disabled in packaged builds; Electron fuses disable `RunAsNode`, `NODE_OPTIONS`, `--inspect`; asar integrity enforced |
 | CSP without eval | ⚠️ | `script-src 'self' 'wasm-unsafe-eval'`, no `'unsafe-eval'`, no inline script (PSB-EX-2 for `'wasm-unsafe-eval'`) |
-| Renderer isolation | ⚠️ | Sandbox, `contextIsolation`, no Node integration, sender checks on every IPC handler, file allow-list, native confirmations; Electron's extra `file://` privileges kept (PSB-EX-3) |
+| Renderer isolation | ✅ | Sandbox, `contextIsolation`, no Node integration, custom `app://terrako/` protocol (`grantFileProtocolExtraPrivileges` disabled), sender checks on every IPC handler, file allow-list, native confirmations |
 
 ## 6. Privacy
 
@@ -113,7 +113,6 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | --- | --- | --- | --- | --- |
 | PSB-EX-1 | Windows executables are not Authenticode-signed | No code-signing certificate yet ([SIGNING.md](SIGNING.md)) | `SHA256SUMS` + Sigstore signature + GitHub attestations; stated on the README and in every release | 2027-04-30 |
 | PSB-EX-2 | CSP allows `'wasm-unsafe-eval'` | The browser build runs the engine as WebAssembly; the directive allows compiling WebAssembly only, not JavaScript `eval` | No `'unsafe-eval'`, no inline script; the desktop app uses the native engine | 2027-04-30 (review: split desktop and web CSP) |
-| PSB-EX-3 | Electron fuse `grantFileProtocolExtraPrivileges` left on | The app is loaded from `file://` and starts workers from it | Navigation blocked, no remote content, CSP; plan: move to a custom `app://` protocol | 2027-04-30 |
 | PSB-EX-5 | macOS builds are ad-hoc signed, not Developer ID-signed or notarised | No Apple Developer Program membership / Developer ID certificate yet ([SIGNING.md](SIGNING.md)); CI signing and notarisation are wired but gated on secrets | `SHA256SUMS` + Sigstore signature + GitHub attestations cover the `.dmg`/`.zip`; the Gatekeeper limitation is stated in the README and [VERIFY.md](VERIFY.md); the app runs after the user allows it once | 2027-04-30 |
 | PSB-EX-9 | Release tags are not cryptographically signed | No maintainer signing key is set up yet | `main` accepts only signed commits through reviewed pull requests; every release file carries a Sigstore-signed checksum and a build attestation that name the workflow and commit. The release workflow checks tag signatures as soon as `keys/allowed_signers` lists a key, and fails without one after the expiry date (`scripts/verify-tag.mjs`) | 2027-04-30 |
 | PSB-EX-11 | Platform release immutability (REL-8) is not yet enabled on GitHub | Repository setting controlled by the owner | Publish job uploads to a draft, publishes atomically, verifies checksums, and attaches Sigstore signatures + build provenance | 2027-04-30 |
@@ -121,6 +120,8 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 An exception without an expiry date is a violation of the baseline; these are reviewed before every release.
 
 Closed on 2026-12-28: PSB-EX-4, 7, 8 and 10 (advisories in `minimatch`, `glob` and `plist`, used by the packaging tools). The advisory database now lists each of them only for other versions than the ones in `package-lock.json`, and `npm audit` reports nothing for that lockfile. No dependency changed.
+
+Closed on 2026-12-29: PSB-EX-3 (migrated the packaged renderer from `file://` to a confined custom `app://terrako/` protocol and set Electron fuse `grantFileProtocolExtraPrivileges: false`).
 
 ## Release checklist
 

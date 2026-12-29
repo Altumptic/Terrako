@@ -45,10 +45,10 @@ jobs:
       - name: CLI smoke test (info, triage, query, mcp, memory sync)
         shell: bash
         run: |
-          cargo build --locked -p paranoia-cli
+          cargo build --locked --release -p paranoia-cli
           version=$(node -p 'require("./apps/desktop/package.json").version')
-          bin=target/debug/paranoia
-          [ "$RUNNER_OS" = "Windows" ] && bin=target/debug/paranoia.exe
+          bin=target/release/terrako
+          [ "$RUNNER_OS" = "Windows" ] && bin=target/release/terrako.exe
           node scripts/smoke-cli.mjs --bin "$bin" --sample "$bin" --version "$version"
           node scripts/perf-budget.mjs --bin "$bin" --sample "$bin"
 
@@ -256,7 +256,7 @@ jobs:
       - name: Build the CLI
         run: cargo build --locked --release -p paranoia-cli
       - name: Measure
-        run: node bench/toolchains.mjs --cli target/release/paranoia --out bench/results/toolchains-${{ runner.os }}.json
+        run: node bench/toolchains.mjs --cli target/release/terrako --out bench/results/toolchains-${{ runner.os }}.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -435,7 +435,7 @@ jobs:
           CERT: ${{ secrets.MACOS_CERTIFICATE }}
           CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
-          bin="target/${{ matrix.target }}/release/paranoia"
+          bin="target/${{ matrix.target }}/release/terrako"
           if [ -n "$CERT" ]; then
             keychain="$RUNNER_TEMP/paranoia-cli-signing.keychain-db"
             kc_pass="$(openssl rand -hex 16)"
@@ -466,7 +466,7 @@ jobs:
         if: matrix.name != 'macos-x64'
         run: |
           version=$(node -p 'require("./apps/desktop/package.json").version')
-          bin="./target/${{ matrix.target }}/release/paranoia"
+          bin="./target/${{ matrix.target }}/release/terrako"
           node scripts/smoke-cli.mjs --bin "$bin" --sample "$bin" --version "$version"
       - name: Package
         shell: bash
@@ -474,7 +474,7 @@ jobs:
           # A branch name can hold a slash (workflow_dispatch from feature/x); a tag never does.
           name="terrako-cli-${GITHUB_REF_NAME//\//-}-${{ matrix.name }}"
           mkdir "$name"
-          cp "target/${{ matrix.target }}/release/paranoia" LICENSE "$name/"
+          cp "target/${{ matrix.target }}/release/terrako" LICENSE "$name/"
           tar -czf "$name.tar.gz" "$name"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -518,9 +518,9 @@ jobs:
               Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
               Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
             if (-not $signtool) { throw "signtool.exe not found on runner" }
-            & $signtool sign /f $pfx /p $env:CERT_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 "target\release\paranoia.exe"
+            & $signtool sign /f $pfx /p $env:CERT_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 "target\release\terrako.exe"
             if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE" }
-            $sig = Get-AuthenticodeSignature "target\release\paranoia.exe"
+            $sig = Get-AuthenticodeSignature "target\release\terrako.exe"
             if ($sig.Status -ne "Valid") { throw "Unexpected Authenticode status: $($sig.Status)" }
             Write-Host "::notice::Signed Windows CLI with Authenticode"
           } finally {
@@ -534,10 +534,10 @@ jobs:
         shell: bash
         run: |
           version=$(node -p 'require("./apps/desktop/package.json").version')
-          node scripts/smoke-cli.mjs --bin ./target/release/paranoia.exe --sample ./target/release/paranoia.exe --version "$version"
+          node scripts/smoke-cli.mjs --bin ./target/release/terrako.exe --sample ./target/release/terrako.exe --version "$version"
       - name: Package
         shell: bash
-        run: cp target/release/paranoia.exe "terrako-cli-${GITHUB_REF_NAME//\//-}-windows-x64.exe"
+        run: cp target/release/terrako.exe "terrako-cli-${GITHUB_REF_NAME//\//-}-windows-x64.exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-windows-x64
@@ -593,9 +593,9 @@ jobs:
           if [ -n "$target" ]; then
             cargo build --release --locked -p paranoia-engine -p paranoia-cli --target "$target"
             mkdir -p target/release
-            cp "target/$target/release/paranoia-engine" target/release/paranoia-engine
-            cp "target/$target/release/paranoia" target/release/paranoia
-            chmod +x target/release/paranoia-engine target/release/paranoia
+            cp "target/$target/release/terrako-engine" target/release/terrako-engine
+            cp "target/$target/release/terrako" target/release/terrako
+            chmod +x target/release/terrako-engine target/release/terrako
           else
             cargo build --release --locked -p paranoia-engine -p paranoia-cli
           fi
@@ -694,7 +694,7 @@ jobs:
           version=$(node -p 'require("./package.json").version')
           case "${{ matrix.platform }}" in
             win)
-              engine="out/${{ matrix.app_dir }}/resources/engine/paranoia-engine.exe"
+              engine="out/${{ matrix.app_dir }}/resources/engine/terrako-engine.exe"
               test -f "out/Terrako-Setup-$version.exe"
               test -f "out/Terrako-$version-portable.exe"
               if [ -n "${CSC_LINK:-}" ]; then
@@ -707,7 +707,7 @@ jobs:
               fi
               ;;
             linux)
-              engine="out/${{ matrix.app_dir }}/resources/engine/paranoia-engine"
+              engine="out/${{ matrix.app_dir }}/resources/engine/terrako-engine"
               test -x "$engine"
               appimage="out/Terrako-$version-linux-${{ matrix.appimage_arch }}.AppImage"
               deb="out/Terrako-$version-linux-${{ matrix.deb_arch }}.deb"
@@ -715,23 +715,23 @@ jobs:
               test -f "$deb"
               # The deb must carry the engine and its control fields must be usable.
               dpkg-deb --info "$deb" > /tmp/deb-info.txt
-              grep -q "Package: paranoia" /tmp/deb-info.txt
+              grep -q "Package: terrako" /tmp/deb-info.txt
               grep -qE "Maintainer: (Paranoia|Terrako) contributors" /tmp/deb-info.txt
               dpkg-deb --contents "$deb" > /tmp/deb-contents.txt
-              grep -q "resources/engine/paranoia-engine" /tmp/deb-contents.txt
+              grep -q "resources/engine/terrako-engine" /tmp/deb-contents.txt
               # Install the .deb cleanly and verify the installed engine and desktop entry.
               sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends "./$deb"
-              test -x /opt/Terrako/resources/engine/paranoia-engine
-              /opt/Terrako/resources/engine/paranoia-engine --version
-              test -f /usr/share/applications/paranoia.desktop
+              test -x /opt/Terrako/resources/engine/terrako-engine
+              /opt/Terrako/resources/engine/terrako-engine --version
+              test -f /usr/share/applications/terrako.desktop
               # Extract the AppImage and verify its bundled engine runs.
               chmod +x "$appimage"
               ai_tmp=$(mktemp -d)
-              (cd "$ai_tmp" && "$OLDPWD/$appimage" --appimage-extract >/dev/null && ./squashfs-root/resources/engine/paranoia-engine --version)
+              (cd "$ai_tmp" && "$OLDPWD/$appimage" --appimage-extract >/dev/null && ./squashfs-root/resources/engine/terrako-engine --version)
               rm -rf "$ai_tmp"
               ;;
             mac)
-              engine="out/${{ matrix.app_dir }}/Terrako.app/Contents/Resources/engine/paranoia-engine"
+              engine="out/${{ matrix.app_dir }}/Terrako.app/Contents/Resources/engine/terrako-engine"
               test -x "$engine"
               # An unsigned bundle will not start on Apple Silicon: the app must carry a valid
               # signature (ad-hoc when no Developer ID is configured) and its nested code must
@@ -741,7 +741,7 @@ jobs:
               test -f "$dmg"
               test -f "out/Terrako-$version-mac-${{ matrix.arch }}.zip"
               unzip -l "out/Terrako-$version-mac-${{ matrix.arch }}.zip" > /tmp/zip-list.txt
-              grep -q "Terrako.app/Contents/Resources/engine/paranoia-engine" /tmp/zip-list.txt
+              grep -q "Terrako.app/Contents/Resources/engine/terrako-engine" /tmp/zip-list.txt
               # Mount the DMG and verify the nested .app signature inside the actual image.
               mnt="$RUNNER_TEMP/paranoia-dmg"
               mkdir -p "$mnt"
@@ -759,7 +759,7 @@ jobs:
           if [ "${{ matrix.run_engine }}" = "true" ]; then
             got=$("$engine" --version)
             echo "$got"
-            case "$got" in "paranoia-engine $version ("*) ;; *) echo "unexpected version line: $got"; exit 1 ;; esac
+            case "$got" in "terrako-engine $version ("*) ;; *) echo "unexpected version line: $got"; exit 1 ;; esac
           else
             # The Intel build cannot run on the Apple Silicon runner: check the file type instead.
             arch=$(file "$engine")
@@ -781,7 +781,7 @@ jobs:
         shell: bash
         run: |
           version=$(node -p 'require("./apps/desktop/package.json").version')
-          sample=target/release/paranoia-engine
+          sample=target/release/terrako-engine
           [ "${{ matrix.platform }}" = "win" ] && sample=$sample.exe
           cmd=(node scripts/smoke-app.mjs --dir "apps/desktop/out/${{ matrix.app_dir }}" --file "$sample" --version "$version" --shot "$RUNNER_TEMP/launch-${{ matrix.name }}.png")
           if [ "${{ matrix.platform }}" = "linux" ]; then

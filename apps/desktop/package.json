@@ -11,7 +11,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "test": "node --test scripts/contrast.test.mjs scripts/colors.test.mjs scripts/a11y-lint.test.mjs scripts/size-budget.test.mjs scripts/i18n.test.mjs scripts/explain.test.mjs scripts/overview.test.mjs scripts/agent-snippets.test.mjs scripts/annotate.test.mjs scripts/appearance.test.mjs scripts/keys.test.mjs scripts/stitch.test.mjs scripts/embroidery.test.mjs scripts/qr.test.mjs scripts/profile.test.mjs scripts/welcome-intro.test.mjs scripts/layout.test.mjs scripts/report-html.test.mjs electron/dialogs.test.cjs electron/plugins.test.cjs electron/ai.test.cjs electron/policy.test.cjs electron/update.test.cjs electron/osv.test.cjs electron/gitSync.test.cjs electron/sandbox.test.cjs electron/agentTerminal.test.cjs electron/fridaRunner.test.cjs electron/liveMcp.test.cjs",
+    "test": "node --test scripts/contrast.test.mjs scripts/colors.test.mjs scripts/a11y-lint.test.mjs scripts/size-budget.test.mjs scripts/i18n.test.mjs scripts/explain.test.mjs scripts/overview.test.mjs scripts/agent-snippets.test.mjs scripts/annotate.test.mjs scripts/appearance.test.mjs scripts/keys.test.mjs scripts/stitch.test.mjs scripts/embroidery.test.mjs scripts/qr.test.mjs scripts/profile.test.mjs scripts/welcome-intro.test.mjs scripts/layout.test.mjs scripts/report-html.test.mjs scripts/vt.test.mjs electron/dialogs.test.cjs electron/plugins.test.cjs electron/ai.test.cjs electron/policy.test.cjs electron/update.test.cjs electron/osv.test.cjs electron/gitSync.test.cjs electron/sandbox.test.cjs electron/agentTerminal.test.cjs electron/fridaRunner.test.cjs electron/liveMcp.test.cjs",
     "app": "npm run build && electron .",
     "app:dev": "node ../../scripts/dev-desktop.mjs",
     "dist": "npm run dist:win",
@@ -43,7 +43,7 @@
   "homepage": "https://github.com/Altumptic/Terrako",
   "main": "electron/main.cjs",
   "build": {
-    "appId": "app.paranoia.desktop",
+    "appId": "com.altumptic.terrako",
     "publish": null,
     "productName": "Terrako",
     "copyright": "Copyright © 2026 Terrako contributors",
@@ -87,12 +87,12 @@
       },
       "extraResources": [
         {
-          "from": "../../target/release/paranoia-engine.exe",
-          "to": "engine/paranoia-engine.exe"
+          "from": "../../target/release/terrako-engine.exe",
+          "to": "engine/terrako-engine.exe"
         },
         {
-          "from": "../../target/release/paranoia.exe",
-          "to": "engine/paranoia.exe"
+          "from": "../../target/release/terrako.exe",
+          "to": "engine/terrako.exe"
         }
       ]
     },
@@ -116,7 +116,7 @@
       ],
       "icon": "build/icon.png",
       "category": "Development",
-      "executableName": "paranoia",
+      "executableName": "terrako",
       "desktop": {
         "entry": {
           "Name": "Terrako"
@@ -127,17 +127,17 @@
       "artifactName": "Terrako-${version}-linux-${arch}.${ext}",
       "extraResources": [
         {
-          "from": "../../target/release/paranoia-engine",
-          "to": "engine/paranoia-engine"
+          "from": "../../target/release/terrako-engine",
+          "to": "engine/terrako-engine"
         },
         {
-          "from": "../../target/release/paranoia",
-          "to": "engine/paranoia"
+          "from": "../../target/release/terrako",
+          "to": "engine/terrako"
         }
       ]
     },
     "deb": {
-      "packageName": "paranoia",
+      "packageName": "terrako",
       "packageCategory": "devel"
     },
     "mac": {
@@ -149,17 +149,17 @@
       "category": "public.app-category.developer-tools",
       "artifactName": "Terrako-${version}-mac-${arch}.${ext}",
       "binaries": [
-        "Contents/Resources/engine/paranoia-engine",
-        "Contents/Resources/engine/paranoia"
+        "Contents/Resources/engine/terrako-engine",
+        "Contents/Resources/engine/terrako"
       ],
       "extraResources": [
         {
-          "from": "../../target/release/paranoia-engine",
-          "to": "engine/paranoia-engine"
+          "from": "../../target/release/terrako-engine",
+          "to": "engine/terrako-engine"
         },
         {
-          "from": "../../target/release/paranoia",
-          "to": "engine/paranoia"
+          "from": "../../target/release/terrako",
+          "to": "engine/terrako"
         }
       ]
     },
@@ -170,6 +170,7 @@
       "enableNodeCliInspectArguments": false,
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false,
       "loadBrowserProcessSpecificV8Snapshot": false
     }
   },

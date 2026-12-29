@@ -235,8 +235,19 @@ const CAP_RULES: &[CapRule] = &[
 ];
 
 /// Imports that nearly every program has: alone they say little (saving a setting is not
-/// persistence, waiting is not evasion), so they are marked `info`.
-const WEAK_ALONE: &[&str] = &["RegSetValueEx", "RegCreateKeyEx", "SHSetValue", "Sleep", "NtDelayExecution", "VirtualProtect", "mprotect"];
+/// persistence, waiting or debug-logging is not evasion), so they are marked `info`.
+const WEAK_ALONE: &[&str] =
+    &["RegSetValueEx", "RegCreateKeyEx", "SHSetValue", "Sleep", "NtDelayExecution", "VirtualProtect", "mprotect", "OutputDebugString"];
+
+/// Thread-control APIs that are ordinary on their own (`CreateProcessW` with `CREATE_SUSPENDED`
+/// followed by `ResumeThread`) and only indicate process injection when paired with a primary
+/// remote-memory or remote-execution API (`VirtualAllocEx`, `WriteProcessMemory`, …).
+const INJECTION_AUX: &[&str] = &["ResumeThread", "SetThreadContext"];
+
+fn is_primary_injection(name: &str) -> bool {
+    let family = api_family(name);
+    rule_for_api(name).is_some_and(|r| r.category == "Process injection") && !INJECTION_AUX.contains(&family)
+}
 
 /// How much a use of this import alone asks for attention.
 fn severity_of(rule: &CapRule, name: &str) -> &'static str {
@@ -292,10 +303,16 @@ fn looks_like_ipv4(s: &str) -> bool {
 fn string_tags(s: &str) -> Vec<String> {
     let low = s.to_ascii_lowercase();
     let mut tags = Vec::new();
-    if low.contains("http://") || low.contains("https://") || low.contains("ws://") || low.contains("wss://") || low.contains("ftp://") {
+    let xml = low.trim_start().starts_with("<?xml") || low.trim_start().starts_with("<assembly");
+    if !xml
+        && (low.contains("http://")
+            || low.contains("https://")
+            || low.contains("ws://")
+            || low.contains("wss://")
+            || low.contains("ftp://"))
+    {
         tags.push("url".into());
     }
-    let xml = low.trim_start().starts_with("<?xml") || low.trim_start().starts_with("<assembly");
     if !xml && looks_like_ipv4(s) {
         tags.push("ip".into());
     }
@@ -402,9 +419,13 @@ pub fn build(bin: &Binary) -> TriageReport {
             uses.entry(u.slot).or_default().push((function, u));
         }
     }
+    let has_primary_injection = info.imports.iter().any(|imp| is_primary_injection(&imp.name));
     let mut cap_groups: BTreeMap<&'static str, (&'static str, Vec<CapabilityMatch>)> = BTreeMap::new();
     for imp in &info.imports {
         let Some(rule) = rule_for_api(&imp.name) else { continue };
+        if rule.category == "Process injection" && INJECTION_AUX.contains(&api_family(&imp.name)) && !has_primary_injection {
+            continue;
+        }
         let severity = severity_of(rule, &imp.name);
         let entry = cap_groups.entry(rule.category).or_insert((severity, Vec::new()));
         // A group is as serious as its most serious import.
@@ -483,6 +504,9 @@ pub fn build(bin: &Binary) -> TriageReport {
         let mut weights: BTreeMap<&str, usize> = BTreeMap::new();
         for name in used.chain(callees.iter().map(|c| c.name.as_str())) {
             let Some(rule) = rule_for_api(name) else { continue };
+            if rule.category == "Process injection" && INJECTION_AUX.contains(&api_family(name)) && !has_primary_injection {
+                continue;
+            }
             let weight = match severity_of(rule, name) {
                 "high" => 25,
                 "medium" => 12,
@@ -559,6 +583,18 @@ mod tests {
         assert_eq!(rule_for_api("RegSetValueExW").map(|r| r.severity), Some("high"));
         assert_eq!(rule_for_api("GetProcAddress").map(|r| r.severity), Some("info"));
         assert!(rule_for_api("strlen").is_none());
+    }
+
+    #[test]
+    fn resume_thread_alone_is_not_process_injection() {
+        let mut bin = Binary::load("t", crate::facts::tests::thunked("ResumeThread")).unwrap();
+        bin.analyze();
+        let rep = build(&bin);
+        assert!(
+            rep.capabilities.iter().all(|c| c.category != "Process injection"),
+            "ResumeThread alone must not trigger Process injection: {:?}",
+            rep.capabilities
+        );
     }
 
     #[test]

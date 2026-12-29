@@ -1967,14 +1967,14 @@ fn emit_insns(
                 l.kw("__cpuid").p("(").push("eax", TokenKind::Register).p(", ").push("ecx", TokenKind::Register).p(");");
             }
             // `xor edx, edx; div x` and `cdq/cqo; idiv x` divide the accumulator alone: quotient and remainder.
-            Mnemonic::Div | Mnemonic::Idiv if dividend_is_accumulator(&insns[..n], ins) => {
+            Mnemonic::Div | Mnemonic::Idiv if dividend_is_accumulator(&insns[..n], ins).is_some() => {
+                let prepared = dividend_is_accumulator(&insns[..n], ins).unwrap();
                 let size = if ins.op_kind(0) == OpKind::Register { ins.op_register(0).size() } else { ins.memory_size().size() };
                 let (acc, rem) = if size == 8 { ("rax", "rdx") } else { ("eax", "edx") };
                 let cast = format!("({}int{}_t)", if m == Mnemonic::Div { "u" } else { "" }, size * 8);
                 // the instruction that prepared the high half is part of the division
-                let prepared = insns[n - 1].ip();
-                if out.last().is_some_and(|p| p.address == Some(prepared)) {
-                    out.pop();
+                if let Some(pos) = out.iter().rposition(|p| p.address == Some(prepared)) {
+                    out.remove(pos);
                 }
                 // remainder first: both read the accumulator, which the quotient replaces
                 let divisor = src(0).wrap();
@@ -2014,26 +2014,62 @@ fn emit_insns(
     }
 }
 
-/// Whether the instruction before a `div` / `idiv` makes the dividend the accumulator alone (`xor edx, edx` for an
-/// unsigned division, the sign extension `cdq` / `cqo` for a signed one) and the divisor is not part of it.
-fn dividend_is_accumulator(before: &[Ins], div: &Ins) -> bool {
+/// Whether an instruction before a `div` / `idiv` makes the dividend the accumulator alone (`xor edx, edx` /
+/// `mov edx, 0` for an unsigned division, the sign extension `cdq` / `cqo` for a signed one) without `rdx`
+/// (or `rax`, for signed) being clobbered in between. Returns the address of that preparing instruction.
+fn dividend_is_accumulator(before: &[Ins], div: &Ins) -> Option<u64> {
     let size = if div.op_kind(0) == OpKind::Register { div.op_register(0).size() } else { div.memory_size().size() };
     if !matches!(size, 4 | 8)
         || (div.op_kind(0) == OpKind::Register && matches!(div.op_register(0).full_register(), Register::RAX | Register::RDX))
     {
-        return false;
+        return None;
     }
-    let Some(prev) = before.last() else { return false };
-    match div.mnemonic() {
-        Mnemonic::Div => {
-            prev.mnemonic() == Mnemonic::Xor
-                && prev.op_kind(0) == OpKind::Register
-                && prev.op_kind(1) == OpKind::Register
-                && prev.op_register(0).full_register() == Register::RDX
-                && prev.op_register(1).full_register() == Register::RDX
+    let signed = div.mnemonic() == Mnemonic::Idiv;
+    for prev in before.iter().rev().take(16) {
+        let m = prev.mnemonic();
+        let op0 = (prev.op_count() > 0 && prev.op_kind(0) == OpKind::Register).then(|| prev.op_register(0).full_register());
+        if signed && m == if size == 8 { Mnemonic::Cqo } else { Mnemonic::Cdq } {
+            return Some(prev.ip());
         }
-        _ => prev.mnemonic() == if size == 8 { Mnemonic::Cqo } else { Mnemonic::Cdq },
+        if !signed
+            && ((m == Mnemonic::Xor
+                && prev.op_kind(1) == OpKind::Register
+                && op0 == Some(Register::RDX)
+                && prev.op_register(1).full_register() == Register::RDX)
+                || (m == Mnemonic::Mov
+                    && op0 == Some(Register::RDX)
+                    && prev.op_kind(1) != OpKind::Register
+                    && prev.op_kind(1) != OpKind::Memory
+                    && prev.immediate(1) == 0))
+        {
+            return Some(prev.ip());
+        }
+        let reads_only = matches!(m, Mnemonic::Cmp | Mnemonic::Test | Mnemonic::Nop);
+        let clobbers = prev.flow_control() != iced_x86::FlowControl::Next
+            || matches!(
+                m,
+                Mnemonic::Mul
+                    | Mnemonic::Div
+                    | Mnemonic::Idiv
+                    | Mnemonic::Cdq
+                    | Mnemonic::Cqo
+                    | Mnemonic::Cwd
+                    | Mnemonic::Cdqe
+                    | Mnemonic::Cwde
+                    | Mnemonic::Cbw
+                    | Mnemonic::Cpuid
+                    | Mnemonic::Rdtsc
+                    | Mnemonic::Xchg
+                    | Mnemonic::Cmpxchg
+            )
+            || (m == Mnemonic::Imul && prev.op_count() == 1)
+            || (!reads_only && matches!(op0, Some(Register::RDX)))
+            || (signed && !reads_only && matches!(op0, Some(Register::RAX)));
+        if clobbers {
+            return None;
+        }
     }
+    None
 }
 
 /// `switch (idx) { case …: goto …; }` for a jump through a recovered table.

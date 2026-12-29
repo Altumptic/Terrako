@@ -4,18 +4,43 @@ const path = require("node:path");
 
 const policy = require("./policy.cjs");
 
-const index = path.resolve("/app/dist/index.html");
-const app = policy.appUrl(index);
+const app = policy.appUrl();
 
 test("only the app's own page is trusted", () => {
+  assert.equal(app, "app://terrako/index.html");
   assert.ok(policy.isAppPage(app, app));
   assert.ok(policy.isAppPage(`${app}#/overview`, app));
   assert.ok(policy.isAppPage(`${app}?x=1`, app));
-  // Another HTML file on disk, even next to the app, is not the app.
-  assert.ok(!policy.isAppPage(policy.appUrl(path.resolve("/app/dist/other.html")), app));
-  assert.ok(!policy.isAppPage(policy.appUrl(path.resolve("/samples/evil.html")), app));
+  // Another page on the same origin, another host, or a file:// page is not the app.
+  assert.ok(!policy.isAppPage("app://terrako/other.html", app));
+  assert.ok(!policy.isAppPage("app://evil/index.html", app));
+  assert.ok(!policy.isAppPage("file:///app/dist/index.html", app));
   assert.ok(!policy.isAppPage("https://example.com/", app));
   assert.ok(!policy.isAppPage(undefined, app));
+});
+
+test("app:// asset resolver stays strictly inside dist and rejects traversal", () => {
+  const dist = path.resolve("/app/dist");
+  const idx = policy.resolveAppAsset("app://terrako/", dist);
+  assert.equal(idx.filePath, path.join(dist, "index.html"));
+  assert.match(idx.mime, /^text\/html/);
+  const js = policy.resolveAppAsset("app://terrako/assets/index.js", dist);
+  assert.equal(js.filePath, path.join(dist, "assets", "index.js"));
+  assert.match(js.mime, /^text\/javascript/);
+  const wasm = policy.resolveAppAsset("app://terrako/assets/paranoia.wasm", dist);
+  assert.equal(wasm.mime, "application/wasm");
+  for (const bad of [
+    "app://evil/index.html",
+    "https://terrako/index.html",
+    "app://terrako/../package.json",
+    "app://terrako/%2e%2e/package.json",
+    "app://terrako/..\\package.json",
+    "app://terrako/assets/foo.exe",
+    "app://terrako/index.html%00.js",
+    "not a url",
+  ]) {
+    assert.equal(policy.resolveAppAsset(bad, dist), null, bad);
+  }
 });
 
 test("external links are limited to a few https hosts", () => {

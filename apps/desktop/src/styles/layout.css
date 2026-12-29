@@ -17,7 +17,7 @@
 .welcome-top {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -97,10 +97,34 @@
 }
 .intro-card {
   align-self: stretch;
-  padding: 8px 24px 16px;
+  padding: 12px 24px 18px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--bg-panel);
   text-align: left;
+  animation: fade-in 0.22s ease-out both;
+}
+.intro-emblem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.intro-sun {
+  animation: sun-rise 1.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes sun-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.intro.done .intro-sun {
+  animation: none;
 }
 .intro-card .input {
   width: 240px;

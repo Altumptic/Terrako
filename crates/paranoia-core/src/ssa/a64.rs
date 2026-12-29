@@ -649,6 +649,10 @@ fn lift(i: &Instruction, rest: &[(u64, Instruction)], mixed: u32, ip: u64, state
 
 /// The low `bits` bits of `e` sign-extended to the register width `w`: `(e << 56) >> 56` for a byte in an x register.
 pub(super) fn sign_extend(e: Expr, bits: u8, w: u8) -> Expr {
+    if let Expr::Const(c) = e {
+        let shift = 64u32.saturating_sub(u32::from(bits));
+        return Expr::Const((c.wrapping_shl(shift)).wrapping_shr(shift));
+    }
     if bits == 32 && w == 64 {
         return sx32(e);
     }

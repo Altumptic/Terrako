@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isAllowedAgent, isAiCli, buildPromptArgs, buildShellArgs, detectAvailableClis, startAgentSession, runAgentPrompt } = require("./agentTerminal.cjs");
+const { isAllowedAgent, isAiCli, buildPromptArgs, buildShellArgs, buildInteractiveArgs, resolvePtyCommand, detectAvailableClis, startAgentSession, runAgentPrompt } = require("./agentTerminal.cjs");
 
 test("agentTerminal allows only known agent CLIs and shells", () => {
   assert.equal(isAllowedAgent("claude"), true);
@@ -30,4 +30,7 @@ test("agentTerminal maps AI CLI prompts to non-interactive flags", () => {
   assert.equal(typeof avail.claude, "boolean");
   assert.equal(typeof avail.paranoia, "boolean");
   assert.throws(() => runAgentPrompt("powershell", "dir", process.cwd(), () => {}, () => {}), /Unsupported AI prompt/);
+  assert.deepEqual(buildInteractiveArgs("claude", { mcpConfigPath: "/tmp/mcp.json" }), ["--mcp-config", "/tmp/mcp.json"]);
+  assert.deepEqual(buildInteractiveArgs("powershell"), ["-NoLogo", "-NoProfile"]);
+  assert.ok(resolvePtyCommand("bash", []).program);
 });

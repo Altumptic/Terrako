@@ -93,7 +93,11 @@ pub fn load(bytes: &[u8]) -> goblin::error::Result<Loaded> {
     out.mitigation("Force integrity", has(DLL_FORCE_INTEGRITY), "signature checked at load time");
     out.mitigation("AppContainer", has(DLL_APPCONTAINER), "must run inside an AppContainer");
     let signed = pe.header.optional_header.and_then(|o| o.data_directories.get_certificate_table().map(|d| d.size > 0)).unwrap_or(false);
-    out.mitigation("Authenticode", signed, if signed { "certificate table present" } else { "not signed" });
+    out.mitigation(
+        "Authenticode",
+        signed,
+        if signed { "certificate table present" } else { "no embedded certificate (may be catalog-signed on Windows)" },
+    );
 
     // Sections ------------------------------------------------------------
     for s in &pe.sections {

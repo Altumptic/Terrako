@@ -277,6 +277,8 @@ export interface DesktopBridge {
   /** Native picker for a CMSIS-SVD file; the chosen path may then be passed to `load_svd`. */
   svdDialog(): Promise<string | null>;
   info(): Promise<{ version: string; engine: string; electron: string; platform: string; /** `process.arch` of the shell: x64, arm64, … */ arch: string }>;
+  welcomeSeen(): Promise<boolean>;
+  markWelcomeSeen(): void;
   /** One request to GitHub's public release list, only when the user asks. Never downloads anything. */
   checkForUpdates(): Promise<UpdateResult>;
   checkCves(libs: { name: string; version?: string; ecosystem?: string }[]): Promise<{ ok: boolean; error?: string; skipped?: number; results: { name: string; version: string | null; vulns: { id: string; summary: string }[] }[] }>;
@@ -287,9 +289,10 @@ export interface DesktopBridge {
   fridaTrace(filePath: string, apis?: string[]): Promise<{ ok: boolean; cancelled?: boolean; error?: string; output?: string }>;
   agentTerm: {
     detect(): Promise<Record<string, boolean>>;
-    start(cmd: string): Promise<{ ok: boolean; error?: string }>;
+    start(cmd: string, cols?: number, rows?: number): Promise<{ ok: boolean; pty?: boolean; error?: string }>;
     prompt(cmd: string, text: string): Promise<{ ok: boolean; error?: string }>;
     write(text: string): Promise<boolean>;
+    resize(cols: number, rows: number): Promise<boolean>;
     stop(): Promise<boolean>;
     on(cb: (ev: "data" | "exit", payload: unknown) => void): () => void;
   };
