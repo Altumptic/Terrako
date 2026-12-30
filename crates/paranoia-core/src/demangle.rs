@@ -8,6 +8,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 /// A name this long is also useless to display, so we leave it as-is rather than attempt it.
 const MAX_MANGLED: usize = 8192;
 
+/// Stack a thread needs to demangle any accepted name. A 1 MB default stack is not enough for a crafted one
+/// (nested expressions recurse once per two characters), so the engine and the CLI run on a thread this big.
+pub const DEMANGLE_STACK: usize = 64 << 20;
+
 /// Runs a demangler, turning a panic into `None` so one crafted symbol cannot abort the
 /// analysis. `catch_unwind` does not catch a stack overflow; the length cap above is what
 /// keeps recursion bounded, so both guards are needed.
@@ -61,7 +65,7 @@ fn demangle_core(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::demangle;
+    use super::{demangle, DEMANGLE_STACK, MAX_MANGLED};
 
     #[test]
     fn msvc_itanium_rust() {
@@ -94,5 +98,32 @@ mod tests {
         for s in ["_Z####", "?@@@@@", "_RNvD", "_ZN17h", "__Z\u{0}\u{1}"] {
             let _ = demangle(s);
         }
+    }
+
+    #[test]
+    fn deeply_nested_names_do_not_overflow_the_stack() {
+        assert_eq!(demangle(&format!("_Z1f{}", "P".repeat(MAX_MANGLED))), None);
+        // As deep as the length cap allows, on the stack the engine and the CLI run with.
+        let run = || {
+            let fill = |head: &str, unit: &str, tail: &str| {
+                format!("{head}{}{tail}", unit.repeat((MAX_MANGLED - head.len() - tail.len()) / unit.len()))
+            };
+            for name in [
+                fill("_Z1f", "P", "i"),
+                fill("_Z1fI", "P", "iEvv"),
+                fill("_Z1f", "1aI", "i"),
+                fill("_Z1fIX", "ng", "Li1EEEvv"),
+                fill("_ZN", "1a", "E"),
+                fill("?f@@YAX", "PEA", "H@Z"),
+                fill("?f@@YAX", "P6AX", "H@Z"),
+                fill("?", "?$a@V", "b@@"),
+                fill("?", "?0", "a@@"),
+                fill("_R", "Nv", "C1a1b"),
+                fill("_RIC1a", "R", "lE"),
+            ] {
+                let _ = demangle(&name);
+            }
+        };
+        std::thread::Builder::new().stack_size(DEMANGLE_STACK).spawn(run).unwrap().join().unwrap();
     }
 }

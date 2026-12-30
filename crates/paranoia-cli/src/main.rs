@@ -466,8 +466,11 @@ fn parse_cli() -> Cli {
 /// Runs `f` on a thread with an 8 MiB stack so debug builds (where clap's derive for 25
 /// subcommands creates a large unoptimized frame) never overflow Windows' 1 MiB main thread stack.
 fn run_on_large_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-    let handle =
-        std::thread::Builder::new().name("paranoia".into()).stack_size(8 * 1024 * 1024).spawn(f).context("spawning worker thread")?;
+    let handle = std::thread::Builder::new()
+        .name("paranoia".into())
+        .stack_size(paranoia_core::DEMANGLE_STACK)
+        .spawn(f)
+        .context("spawning worker thread")?;
     match handle.join() {
         Ok(v) => Ok(v),
         Err(p) => std::panic::resume_unwind(p),

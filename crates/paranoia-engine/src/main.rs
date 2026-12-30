@@ -563,6 +563,14 @@ fn panic_message(p: Box<dyn std::any::Any + Send>) -> String {
 }
 
 fn main() {
+    // A crafted symbol name recurses deep in the demanglers, deeper than the default main-thread stack holds.
+    let serve = std::thread::Builder::new().name("paranoia".into()).stack_size(paranoia_core::DEMANGLE_STACK).spawn(serve);
+    if let Err(p) = serve.expect("spawning the engine thread").join() {
+        std::panic::resume_unwind(p);
+    }
+}
+
+fn serve() {
     // Panics are reported to the UI as errors; keep stderr quiet in release builds.
     std::panic::set_hook(Box::new(|info| eprintln!("engine panic: {info}")));
 

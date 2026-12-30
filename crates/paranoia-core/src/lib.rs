@@ -86,7 +86,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-pub use demangle::demangle;
+pub use demangle::{demangle, DEMANGLE_STACK};
 pub use evidence::{Evidence, EvidenceKind};
 pub use frame::{Frame, FrameVar};
 pub use items::{string_name, DataItem, ItemKind};
