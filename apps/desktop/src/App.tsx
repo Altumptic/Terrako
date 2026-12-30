@@ -123,6 +123,9 @@ export function App() {
       } else if ((!kb.console && mod && (key === "`" || e.code === "Backquote")) || eventMatchesBinding(e, effectiveKey("console", kb))) {
         e.preventDefault();
         st.set("consoleOpen", !st.consoleOpen);
+      } else if (desktop && mod && !e.altKey && !e.shiftKey && key === "j") {
+        e.preventDefault();
+        st.set("agentTermOpen", !st.agentTermOpen);
       } else if (mod && !e.altKey && (key === "=" || key === "+" || e.code === "Equal" || e.code === "NumpadAdd")) {
         e.preventDefault();
         const cur = useAppearance.getState().prefs.scale;

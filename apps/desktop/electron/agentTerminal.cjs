@@ -1,6 +1,6 @@
 /**
  * Allowlisted agent CLI and local shell runner (`claude`, `codex`, `opencode`, `gemini`,
- * `powershell`, `cmd`, `bash`) for the in-app terminal. Uses `paranoia-engine --pty`
+ * `powershell`, `cmd`, `bash`) for the in-app terminal. Uses `terrako-engine --pty`
  * (native ConPTY on Windows, POSIX PTY on Linux/macOS) for full interactive sessions,
  * `windowsHide: true` (no popup windows), `shell: false`, and wires `--mcp-config` when live MCP is on.
  */

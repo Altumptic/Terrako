@@ -41,7 +41,15 @@ export function AgentTerminalDialog() {
     let alive = true;
     void desktop.agentTerm
       .detect()
-      .then((d) => alive && setDetected(d))
+      .then((d) => {
+        if (!alive) return;
+        setDetected(d);
+        setCli((cur) => {
+          if (d[cur]) return cur;
+          const fallback = (isWin ? ["powershell", "cmd", ...AI_CLIS] : ["bash", ...AI_CLIS]).find((id) => d[id]);
+          return (fallback as CliId | undefined) ?? cur;
+        });
+      })
       .catch(() => {});
     const off = desktop.agentTerm.on((ev, payload) => {
       if (ev === "data") {
@@ -246,7 +254,7 @@ export function AgentTerminalDialog() {
             <button type="button" className="btn sm" onClick={() => setInput(samplePath ? `terrako triage "${samplePath}"` : "Summarize this binary")}>
               {t("dlg.agentTerm.quickTriage")}
             </button>
-            <button type="button" className="btn sm" onClick={() => setInput(samplePath ? `terrako weaknesses "${samplePath}"` : "Review potential vulnerabilities")}>
+            <button type="button" className="btn sm" onClick={() => setInput(samplePath ? `terrako info "${samplePath}"` : "Review potential vulnerabilities")}>
               {t("dlg.agentTerm.quickWeak")}
             </button>
             {cursor != null && (

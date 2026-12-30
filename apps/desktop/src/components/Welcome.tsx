@@ -1,9 +1,10 @@
-import { ArrowUpRight, Trash2 } from "lucide-react";
+import { ArrowUpRight, Terminal, Trash2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { desktop, getBackend, isDesktop } from "../engine/client";
 import { pickFile } from "../files";
 import { useT, type TFunction } from "../i18n";
+import { withKeys } from "../shortcuts";
 import { StitchDivider } from "../stitch/Divider";
 import { FileSquare } from "../stitch/FileSquare";
 import { archLabel, formatLabel, useStore } from "../store";
@@ -77,6 +78,17 @@ export function Welcome() {
           <span className="brand-name">{t("app.name")}</span>
         </span>
         <div className="welcome-tools">
+          {isDesktop && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => useStore.getState().set("agentTermOpen", true)}
+              title={withKeys(t("header.terminalTip"), "Ctrl+J")}
+              aria-label={t("header.terminal")}
+            >
+              <Terminal size={15} aria-hidden="true" />
+            </button>
+          )}
           <ProfileBadge showName />
           <SettingsMenu only={isDesktop ? ["file", "assistant", "help", "settings"] : ["file", "help", "settings"]} />
         </div>

@@ -2723,9 +2723,11 @@ fn is_label(l: &PseudoLine) -> bool {
     crate::pseudo_opt::is_label(l)
 }
 
-/// Resolves an expression through `g.inline` and single-block definitions in `defs`.
+/// Resolves an expression through `g.inline` and single-block definitions in `defs`,
+/// stopping at expressions that already resolve to a known stack offset (so `rsp_2`
+/// is not expanded past `g.stack_off`'s matching depth).
 fn resolve_expr(e: &Expr, g: &Gen<'_>, defs: &HashMap<(Var, u32), Expr>, depth: u8) -> Expr {
-    if depth > 6 {
+    if depth > 6 || g.stack_off(e).is_some() {
         return e.clone();
     }
     match e {

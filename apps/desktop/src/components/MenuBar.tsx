@@ -277,7 +277,7 @@ export function useMenus(): MenuGroup[] {
                 { label: t("m.aiBatch"), disabled: noFile, run: () => st().openBatchName() },
                 sep,
                 { label: t("m.aiConnect"), run: () => st().set("agentConnectOpen", true) },
-                { label: t("m.agentTerm"), run: () => st().set("agentTermOpen", true) },
+                { label: t("m.agentTerm"), keys: "Ctrl+J", run: () => st().set("agentTermOpen", true) },
                 { label: t("m.aiLedger"), run: () => st().set("ledgerOpen", true) },
                 { label: t("m.aiSettings"), run: () => st().set("aiSettingsOpen", true) },
               ] as MenuItem[],
