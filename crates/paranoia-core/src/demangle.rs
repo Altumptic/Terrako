@@ -1,7 +1,25 @@
 //! Symbol demangling for MSVC C++, Itanium C++ (GCC/Clang), Rust and Rattle helper suffixes.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+/// Longest mangled name we hand to a third-party demangler. These crates (cpp_demangle,
+/// msvc_demangler) can recurse in proportion to how deeply a name nests, and have had
+/// stack-overflow / panic DoS reports on crafted symbols from untrusted PDB and `.pat` files.
+/// A name this long is also useless to display, so we leave it as-is rather than attempt it.
+const MAX_MANGLED: usize = 8192;
+
+/// Runs a demangler, turning a panic into `None` so one crafted symbol cannot abort the
+/// analysis. `catch_unwind` does not catch a stack overflow; the length cap above is what
+/// keeps recursion bounded, so both guards are needed.
+fn guard<T>(f: impl FnOnce() -> Option<T>) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(f)).ok().flatten()
+}
+
 /// A short, readable form of `name`, or `None` when it isn't mangled.
 pub fn demangle(name: &str) -> Option<String> {
+    if name.len() > MAX_MANGLED {
+        return None;
+    }
     // Rattle's linker appends `.thunk` / `.shortcut` to helper symbols generated for a function.
     for (suffix, label) in [(".thunk", " [thunk]"), (".shortcut", " [shortcut]")] {
         if let Some(base) = name.strip_suffix(suffix) {
@@ -21,7 +39,7 @@ fn demangle_core(name: &str) -> Option<String> {
 
     if core.starts_with('?') {
         let flags = msvc_demangler::DemangleFlags::NAME_ONLY;
-        return msvc_demangler::demangle(core, flags).ok().filter(|s| !s.is_empty());
+        return guard(|| msvc_demangler::demangle(core, flags).ok().filter(|s| !s.is_empty()));
     }
     // Rust v0 (`_R`) and legacy (`_ZN...17h<hash>E`) symbols.
     if core.starts_with("_R") || (core.starts_with("_ZN") && core.ends_with('E') && core.contains("17h")) {
@@ -32,9 +50,11 @@ fn demangle_core(name: &str) -> Option<String> {
     // Itanium C++; Mach-O adds an extra leading underscore.
     let itanium = core.strip_prefix('_').filter(|s| s.starts_with("_Z")).unwrap_or(core);
     if itanium.starts_with("_Z") {
-        let sym = cpp_demangle::Symbol::new(itanium).ok()?;
-        let opts = cpp_demangle::DemangleOptions::new().no_params().no_return_type();
-        return sym.demangle_with_options(&opts).ok();
+        return guard(|| {
+            let sym = cpp_demangle::Symbol::new(itanium).ok()?;
+            let opts = cpp_demangle::DemangleOptions::new().no_params().no_return_type();
+            sym.demangle_with_options(&opts).ok()
+        });
     }
     (core != name).then(|| core.to_string())
 }
@@ -59,5 +79,20 @@ mod tests {
         assert_eq!(demangle("app::worker.shortcut").as_deref(), Some("app::worker [shortcut]"));
         assert_eq!(demangle("_ZN3foo3barEv.thunk").as_deref(), Some("foo::bar [thunk]"));
         assert_eq!(demangle(".thunk"), None);
+    }
+
+    #[test]
+    fn crafted_names_do_not_panic_or_hang() {
+        assert_eq!(demangle(&format!("_Z{}", "N1a".repeat(10_000))), None);
+        assert_eq!(demangle(&format!("?{}", "a@".repeat(10_000))), None);
+        for depth in [16usize, 64, 256, 1024] {
+            let itanium = format!("_Z{}1aE", "N".repeat(depth));
+            let _ = demangle(&itanium);
+            let msvc = format!("?f@{}@@QEAAXXZ", "a@".repeat(depth));
+            let _ = demangle(&msvc);
+        }
+        for s in ["_Z####", "?@@@@@", "_RNvD", "_ZN17h", "__Z\u{0}\u{1}"] {
+            let _ = demangle(s);
+        }
     }
 }
