@@ -15,6 +15,17 @@ pub struct Session {
 }
 
 #[derive(Deserialize)]
+struct HarArg {
+    har: String,
+}
+
+#[derive(Deserialize)]
+struct LangArg {
+    #[serde(default)]
+    lang: String,
+}
+
+#[derive(Deserialize)]
 struct Va {
     va: u64,
 }
@@ -214,6 +225,15 @@ impl Session {
             "stats" => to(b.analyze()),
             "info" => to(b.info()),
             "triage" => to(b.triage()),
+            "parts" => to(b.parts()),
+            "weaknesses" => to(b.weaknesses()),
+            "verdict" => to(b.verdict(&args::<LangArg>(args_v).map(|a| a.lang).unwrap_or_default())),
+            "detectedLibraries" => to(b.detected_libraries()),
+            "sbom" => Ok(b.sbom()),
+            "structureMap" => to(b.structure_map()),
+            "report" => to(b.report(&args::<LangArg>(args_v).map(|a| a.lang).unwrap_or_default())),
+            "externalFormats" => to(b.external_format_hints()),
+            "linkHar" => to(b.link_har(&args::<HarArg>(args_v)?.har)?),
             "functions" => to(b.functions()),
             "symbols" => to(b.symbols()),
             "classes" => to(b.classes()),
@@ -240,46 +260,49 @@ impl Session {
             }
             "offsetToVa" => to(b.offset_to_va(args::<Offset>(args_v)?.offset)),
             "vaToOffset" => to(b.va_to_offset(args::<Va>(args_v)?.va)),
+            // Every edit goes through `Binary::edit`: the arguments are read first, and only an
+            // edit that succeeds and changes something becomes an undo step.
             "rename" => {
-                b.checkpoint();
                 let a: Rename = args(args_v)?;
-                b.rename(a.va, &a.text);
-                Ok(Value::Null)
+                b.edit(|b| {
+                    b.rename(a.va, &a.text);
+                    Ok(Value::Null)
+                })
             }
             "setComment" => {
-                b.checkpoint();
                 let a: Rename = args(args_v)?;
-                b.set_comment(a.va, &a.text);
-                Ok(Value::Null)
+                b.edit(|b| {
+                    b.set_comment(a.va, &a.text);
+                    Ok(Value::Null)
+                })
             }
             "setVarType" => {
                 let a: VarType = args(args_v)?;
-                b.checkpoint();
-                b.set_var_type(a.va, &a.var, &a.ty);
-                Ok(Value::Null)
+                b.edit(|b| {
+                    b.set_var_type(a.va, &a.var, &a.ty);
+                    Ok(Value::Null)
+                })
             }
             "setVarName" => {
                 let a: VarType = args(args_v)?;
-                b.checkpoint();
-                b.set_var_name(a.va, &a.var, &a.ty)?;
+                b.edit(|b| b.set_var_name(a.va, &a.var, &a.ty))?;
                 Ok(Value::Null)
             }
             "setRegion" => {
                 let a: RegionArgs = args(args_v)?;
-                b.checkpoint();
-                b.set_region(&a.name, a.start, a.size, a.kind.as_deref().unwrap_or("other"))?;
+                b.edit(|b| b.set_region(&a.name, a.start, a.size, a.kind.as_deref().unwrap_or("other")))?;
                 Ok(Value::Null)
             }
             "removeRegion" => {
                 let a: RegionArgs = args(args_v)?;
-                b.checkpoint();
-                b.remove_region(a.start);
-                Ok(Value::Null)
+                b.edit(|b| {
+                    b.remove_region(a.start);
+                    Ok(Value::Null)
+                })
             }
             "setPrototype" => {
                 let a: Prototype = args(args_v)?;
-                b.checkpoint();
-                b.set_prototype(a.va, &a.text)?;
+                b.edit(|b| b.set_prototype(a.va, &a.text))?;
                 Ok(Value::Null)
             }
             "setNoreturn" => {
@@ -289,8 +312,7 @@ impl Session {
                     noreturn: bool,
                 }
                 let a: NoreturnArgs = args(args_v)?;
-                b.checkpoint();
-                to(b.set_noreturn(a.va, a.noreturn))
+                to(b.edit(|b| Ok(b.set_noreturn(a.va, a.noreturn)))?)
             }
             "prototype" => to(b.prototype(args::<Va>(args_v)?.va)),
             "annotations" => to(b.annotations()),
@@ -302,11 +324,12 @@ impl Session {
                     items: Vec<Rename>,
                 }
                 let a: Items = args(args_v)?;
-                b.checkpoint();
-                for r in &a.items {
-                    b.rename(r.va, &r.text);
-                }
-                Ok(json!(a.items.len()))
+                b.edit(|b| {
+                    for r in &a.items {
+                        b.rename(r.va, &r.text);
+                    }
+                    Ok(json!(a.items.len()))
+                })
             }
             "applyKnown" => {
                 // Remembered functions chosen by the user, as `recall` returned them. One undo step.
@@ -315,14 +338,16 @@ impl Session {
                     items: Vec<crate::memory::Recall>,
                 }
                 let a: Items = args(args_v)?;
-                b.checkpoint();
-                let mut total = crate::memory::Applied::default();
-                for r in &a.items {
-                    let d = b.apply_known(r.address, &r.known, r.exact);
-                    total.renamed |= d.renamed;
-                    total.comments += d.comments;
-                    total.variables += d.variables;
-                }
+                let total = b.edit(|b| {
+                    let mut total = crate::memory::Applied::default();
+                    for r in &a.items {
+                        let d = b.apply_known(r.address, &r.known, r.exact);
+                        total.renamed |= d.renamed;
+                        total.comments += d.comments;
+                        total.variables += d.variables;
+                    }
+                    Ok(total)
+                })?;
                 let renamed = a.items.iter().filter(|r| b.annotations().names.get(&r.address) == Some(&r.known.name)).count();
                 Ok(json!({ "renamed": renamed, "comments": total.comments, "variables": total.variables }))
             }
@@ -337,8 +362,8 @@ impl Session {
                 to(b.search_advanced(a.kind, &a.query)?)
             }
             "makeFunction" => {
-                b.checkpoint();
-                b.make_function(args::<Va>(args_v)?.va)?;
+                let va = args::<Va>(args_v)?.va;
+                b.edit(|b| b.make_function(va))?;
                 Ok(Value::Null)
             }
             "analysisOptions" => to(b.analysis_options()),
@@ -351,10 +376,9 @@ impl Session {
                 to(b.analyze())
             }
             "patch" => {
-                b.checkpoint();
                 let a: Patch = args(args_v)?;
                 let bytes = hex::decode(a.hex.replace(' ', "")).map_err(|e| format!("invalid hex: {e}"))?;
-                b.patch(a.offset, &bytes)?;
+                b.edit(|b| b.patch(a.offset, &bytes))?;
                 Ok(Value::Null)
             }
             "revertPatches" => {
@@ -364,10 +388,11 @@ impl Session {
             "patchedOffsets" => to(b.patched_offsets()),
             "exportIdc" => Ok(Value::String(b.export_idc())),
             "setBookmark" => {
-                b.checkpoint();
                 let a: Bookmark = args(args_v)?;
-                b.set_bookmark(a.va, a.text.as_deref());
-                Ok(Value::Null)
+                b.edit(|b| {
+                    b.set_bookmark(a.va, a.text.as_deref());
+                    Ok(Value::Null)
+                })
             }
             "frame" => to(b.frame(args::<Va>(args_v)?.va)),
             "names" => to(b.names()),
@@ -377,44 +402,36 @@ impl Session {
             }
             "setItem" => {
                 let a: ItemArgs = args(args_v)?;
-                b.checkpoint();
-                b.set_item(a.va, a.kind, a.count.unwrap_or(1))?;
+                b.edit(|b| b.set_item(a.va, a.kind, a.count.unwrap_or(1)))?;
                 Ok(Value::Null)
             }
             "cycleData" => {
                 let va = args::<Va>(args_v)?.va;
-                b.checkpoint();
-                to(b.cycle_data(va)?)
+                to(b.edit(|b| b.cycle_data(va))?)
             }
             "makeString" => {
                 let va = args::<Va>(args_v)?.va;
-                b.checkpoint();
-                b.make_string(va)?;
+                b.edit(|b| b.make_string(va))?;
                 Ok(Value::Null)
             }
             "makeCode" => {
                 let va = args::<Va>(args_v)?.va;
-                b.checkpoint();
-                b.make_code(va)?;
+                b.edit(|b| b.make_code(va))?;
                 Ok(Value::Null)
             }
             "undefine" => {
                 let va = args::<Va>(args_v)?.va;
-                b.checkpoint();
-                to(b.undefine(va))
+                to(b.edit(|b| Ok(b.undefine(va)))?)
             }
             "patchInstruction" => {
                 let a: InsnPatchArgs = args(args_v)?;
-                b.checkpoint();
-                b.patch_instruction(a.va, a.op)?;
+                b.edit(|b| b.patch_instruction(a.va, a.op))?;
                 Ok(Value::Null)
             }
             "assemble" => {
+                // Without `apply` nothing changes, so no step is recorded.
                 let a: AssembleArgs = args(args_v)?;
-                if a.apply {
-                    b.checkpoint();
-                }
-                to(hex::encode(b.assemble_at(a.va, &a.text, a.apply)?))
+                to(hex::encode(b.edit(|b| b.assemble_at(a.va, &a.text, a.apply))?))
             }
             "undo" => to(b.undo()),
             "redo" => to(b.redo()),
@@ -442,25 +459,21 @@ impl Session {
             "debugTypeCounts" => to((b.debug_types().structs.len(), b.debug_types().enums.len())),
             "setTypes" => {
                 let a: TextArg = args(args_v)?;
-                b.checkpoint();
-                to(b.set_types(&a.text)?)
+                to(b.edit(|b| b.set_types(&a.text))?)
             }
             "applyStruct" => {
                 let a: StructArgs = args(args_v)?;
-                b.checkpoint();
-                b.apply_struct(a.va, &a.name, a.count.unwrap_or(1))?;
+                b.edit(|b| b.apply_struct(a.va, &a.name, a.count.unwrap_or(1)))?;
                 Ok(Value::Null)
             }
             "applyPat" => {
                 let a: TextArg = args(args_v)?;
-                b.checkpoint();
-                to(b.apply_pat(&a.text)?)
+                to(b.edit(|b| b.apply_pat(&a.text))?)
             }
             "applySig" => {
                 let a: HexArg = args(args_v)?;
                 let bytes = hex::decode(a.hex.trim()).map_err(|_| "the .sig data is not hex".to_string())?;
-                b.checkpoint();
-                to(b.apply_sig(&bytes)?)
+                to(b.edit(|b| b.apply_sig(&bytes))?)
             }
             "makePat" => {
                 let library = args_v.get("library").and_then(Value::as_bool).unwrap_or(false);
@@ -468,8 +481,7 @@ impl Session {
             }
             "setOperandFormat" => {
                 let a: OperandArgs = args(args_v)?;
-                b.checkpoint();
-                b.set_operand_format(a.va, a.format)?;
+                b.edit(|b| b.set_operand_format(a.va, a.format))?;
                 Ok(Value::Null)
             }
             "enumCandidates" => {
@@ -490,5 +502,64 @@ mod tests {
     fn rejects_unknown_and_bad_args() {
         // A minimal valid ELF is overkill here; errors are what we test.
         assert!(Session::open("x", vec![1, 2, 3]).is_err());
+    }
+
+    /// call 0x100b ; mov eax, 1 ; ret ; (0x100b) ret, followed by bytes that are no instruction.
+    fn session() -> Session {
+        let code = vec![0xe8, 6, 0, 0, 0, 0xb8, 1, 0, 0, 0, 0xc3, 0xc3, 0x06, 0x06, 0x06, 0x06];
+        let opts = crate::firmware::RawOptions { entry: Some(0x1000), ..crate::firmware::RawOptions::for_arch("x86-64", 0x1000).unwrap() };
+        Session::open_raw("raw.bin", code, &opts).unwrap()
+    }
+
+    #[test]
+    fn a_failed_edit_adds_no_undo_step_and_keeps_redo() {
+        let mut s = session();
+        s.call("rename", json!({ "va": 0x1000, "text": "first" })).unwrap();
+        s.call("rename", json!({ "va": 0x1000, "text": "second" })).unwrap();
+        s.call("undo", Value::Null).unwrap();
+        assert_eq!(s.binary().history(), (1, 1));
+        let before = s.binary().annotations().clone();
+        let failing = [
+            ("rename", json!({})),
+            ("setComment", json!({ "va": "x" })),
+            ("setVarType", json!({})),
+            ("setVarName", json!({ "va": 0x1000, "var": "eax", "ty": "n" })),
+            ("setRegion", json!({ "name": "", "start": 0, "size": 1 })),
+            ("removeRegion", json!({})),
+            ("setPrototype", json!({ "va": 0x1000, "text": "not a prototype" })),
+            ("setNoreturn", json!({})),
+            ("renameMany", json!({})),
+            ("applyKnown", json!({})),
+            ("makeFunction", json!({ "va": 0x9000 })),
+            // Executable, but not code: the address is recorded first, then found to be wrong.
+            ("makeFunction", json!({ "va": 0x100c })),
+            ("patch", json!({ "offset": 0, "hex": "zz" })),
+            ("patch", json!({ "offset": 100, "hex": "90" })),
+            ("setBookmark", json!({})),
+            ("setItem", json!({ "va": 0x9000, "kind": "dword" })),
+            ("cycleData", json!({ "va": 0x9000 })),
+            ("makeString", json!({ "va": 0x9000 })),
+            ("patchInstruction", json!({ "va": 0x1005, "op": "invert" })),
+            ("assemble", json!({ "va": 0x1000, "text": "not an instruction", "apply": true })),
+            ("setTypes", json!({ "text": "struct {" })),
+            ("applyStruct", json!({ "va": 0x1000, "name": "MISSING" })),
+            ("applyPat", json!({ "text": "garbage" })),
+            ("applySig", json!({ "hex": "00" })),
+            ("setOperandFormat", json!({ "va": 0x1005, "format": { "kind": "roman" } })),
+        ];
+        for (method, a) in failing {
+            assert!(s.call(method, a.clone()).is_err(), "{method} {a} should fail");
+            assert_eq!(s.binary().history(), (1, 1), "after {method} {a}");
+            assert_eq!(s.binary().annotations(), &before, "after {method} {a}");
+        }
+        // Nothing to change is not a step either.
+        s.call("rename", json!({ "va": 0x1000, "text": "first" })).unwrap();
+        s.call("removeRegion", json!({ "name": "", "start": 5, "size": 0 })).unwrap();
+        assert_eq!(s.binary().history(), (1, 1));
+        s.call("redo", Value::Null).unwrap();
+        assert_eq!(s.binary().annotations().names[&0x1000], "second");
+        // A real change still is one, and ends what could be redone.
+        s.call("setComment", json!({ "va": 0x1000, "text": "note" })).unwrap();
+        assert_eq!(s.binary().history(), (3, 0));
     }
 }

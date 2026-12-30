@@ -20,6 +20,8 @@ The settings dialog has presets. Pick one, press **Load models** to see what the
 
 Any other server that speaks the OpenAI `/v1/chat/completions` API works too: type its base URL.
 
+An API key is kept for the server you entered it for and is never sent to another one. After choosing another preset or address, enter that server's key; the old one is used again when you go back, until you replace or remove it.
+
 Local servers keep everything on your machine. With a hosted one, the decompiled text of the function you ask about goes to that company. Terrako asks you to confirm the host when you save it and again before the first request of each session. Only `localhost`, `127.x.x.x` and `::1` count as local. What that text contains is up to the privacy options below, and every request is recorded in a local disclosure ledger. Details are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md#ai-assistant).
 
 ## Triage, comments, REA & ledger viewer

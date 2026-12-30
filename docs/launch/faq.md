@@ -38,7 +38,7 @@ Each release has `SHA256SUMS`, a Sigstore signature over it (`SHA256SUMS.sigstor
 
 ## Why is it an "early" release?
 
-Versions are 0.y.z; only the latest release is supported and minor versions may change behaviour ([SECURITY.md](../../SECURITY.md), [CHANGELOG.md](../../CHANGELOG.md)).
+Versions are 0.y.z; fixes ship in the newest release only and minor versions may change behaviour ([SECURITY.md](../../SECURITY.md), [CHANGELOG.md](../../CHANGELOG.md)).
 
 ## Does it work on macOS and Linux?
 

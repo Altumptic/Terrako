@@ -6,7 +6,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
+use crate::evidence::{Evidence, EvidenceKind};
+use crate::facts::{api_family, ApiUse, Facts};
 use crate::model::ToolchainInfo;
+use crate::parts::clean;
 use crate::Binary;
 
 /// Packer or obfuscation assessment.
@@ -33,7 +36,11 @@ pub struct CapabilityMatch {
     pub name: String,
     pub library: String,
     pub address: u64,
+    /// Functions that use the import, directly or through its stub.
     pub callers: usize,
+    /// Where it is used (the first few uses), or the import's slot when no use was found.
+    #[serde(default)]
+    pub evidence: Vec<Evidence>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,6 +82,9 @@ pub struct TriageReport {
     pub top_strings: Vec<TriageString>,
     pub top_functions: Vec<TriageFunction>,
 }
+
+/// Most uses listed per import.
+const MAX_EVIDENCE: usize = 8;
 
 struct CapRule {
     category: &'static str,
@@ -224,16 +234,35 @@ const CAP_RULES: &[CapRule] = &[
     },
 ];
 
-const PACKER_SECTIONS: &[&str] = &["upx0", "upx1", ".upx", ".aspack", ".vmp0", ".vmp1", ".themida", ".enigma", ".mpress", ".petite"];
+/// Imports that nearly every program has: alone they say little (saving a setting is not
+/// persistence, waiting or debug-logging is not evasion), so they are marked `info`.
+const WEAK_ALONE: &[&str] =
+    &["RegSetValueEx", "RegCreateKeyEx", "SHSetValue", "Sleep", "NtDelayExecution", "VirtualProtect", "mprotect", "OutputDebugString"];
 
-fn normalize_api(name: &str) -> &str {
-    let n = crate::analysis::strip_decoration(name);
-    n.split("@@").next().unwrap_or(n)
+/// Thread-control APIs that are ordinary on their own (`CreateProcessW` with `CREATE_SUSPENDED`
+/// followed by `ResumeThread`) and only indicate process injection when paired with a primary
+/// remote-memory or remote-execution API (`VirtualAllocEx`, `WriteProcessMemory`, …).
+const INJECTION_AUX: &[&str] = &["ResumeThread", "SetThreadContext"];
+
+fn is_primary_injection(name: &str) -> bool {
+    let family = api_family(name);
+    rule_for_api(name).is_some_and(|r| r.category == "Process injection") && !INJECTION_AUX.contains(&family)
 }
 
+/// How much a use of this import alone asks for attention.
+fn severity_of(rule: &CapRule, name: &str) -> &'static str {
+    if WEAK_ALONE.contains(&api_family(name)) {
+        "info"
+    } else {
+        rule.severity
+    }
+}
+
+const PACKER_SECTIONS: &[&str] = &["upx0", "upx1", ".upx", ".aspack", ".vmp0", ".vmp1", ".themida", ".enigma", ".mpress", ".petite"];
+
 fn rule_for_api(name: &str) -> Option<&'static CapRule> {
-    let bare = normalize_api(name);
-    CAP_RULES.iter().find(|r| r.apis.contains(&bare))
+    let family = api_family(name);
+    CAP_RULES.iter().find(|r| r.apis.iter().any(|a| api_family(a) == family))
 }
 
 fn severity_rank(s: &str) -> u8 {
@@ -256,6 +285,11 @@ fn looks_like_ipv4(s: &str) -> bool {
         while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
             i += 1;
         }
+        // An assembly or file version (`version="6.0.0.0"`, `Version=4.0.0.0`) is not an address.
+        let before = s[..start].trim_end_matches(['"', '\'', ' ']).as_bytes();
+        if before.len() >= 8 && before[before.len() - 8..].eq_ignore_ascii_case(b"version=") {
+            continue;
+        }
         let tok = &s[start..i];
         let mut parts = tok.split('.');
         let nums: Vec<&str> = parts.by_ref().collect();
@@ -269,10 +303,17 @@ fn looks_like_ipv4(s: &str) -> bool {
 fn string_tags(s: &str) -> Vec<String> {
     let low = s.to_ascii_lowercase();
     let mut tags = Vec::new();
-    if low.contains("http://") || low.contains("https://") || low.contains("ws://") || low.contains("wss://") || low.contains("ftp://") {
+    let xml = low.trim_start().starts_with("<?xml") || low.trim_start().starts_with("<assembly");
+    if !xml
+        && (low.contains("http://")
+            || low.contains("https://")
+            || low.contains("ws://")
+            || low.contains("wss://")
+            || low.contains("ftp://"))
+    {
         tags.push("url".into());
     }
-    if looks_like_ipv4(s) {
+    if !xml && looks_like_ipv4(s) {
         tags.push("ip".into());
     }
     if low.contains("hklm\\")
@@ -305,9 +346,11 @@ fn assess_packer(bin: &Binary) -> PackerVerdict {
 
     for s in &info.sections {
         let low = s.name.trim().to_ascii_lowercase();
+        // The name is chosen by the file's author: escaped, so it stays one line without terminal codes.
+        let name = s.name.chars().take(64).collect::<String>().escape_debug().to_string();
         if PACKER_SECTIONS.iter().any(|p| low == *p || low.starts_with(p)) {
             likely = true;
-            reasons.push(format!("Known packer section `{}`", s.name));
+            reasons.push(format!("Known packer section `{name}`"));
         }
         if s.perms.x {
             if s.entropy > max_exec_entropy {
@@ -315,14 +358,14 @@ fn assess_packer(bin: &Binary) -> PackerVerdict {
             }
             if s.entropy > 7.2 && s.raw_size >= 512 {
                 likely = true;
-                reasons.push(format!("Executable section `{}` has high entropy ({:.2})", s.name, s.entropy));
+                reasons.push(format!("Executable section `{name}` has high entropy ({:.2})", s.entropy));
             } else if s.entropy > 6.8 && s.raw_size >= 512 {
                 review = true;
-                reasons.push(format!("Executable section `{}` has elevated entropy ({:.2})", s.name, s.entropy));
+                reasons.push(format!("Executable section `{name}` has elevated entropy ({:.2})", s.entropy));
             }
             if s.perms.w {
                 review = true;
-                reasons.push(format!("Section `{}` is writable and executable (W+X)", s.name));
+                reasons.push(format!("Section `{name}` is writable and executable (W+X)"));
             }
         }
     }
@@ -369,20 +412,52 @@ pub fn build(bin: &Binary) -> TriageReport {
     }
 
     // Capabilities grouped by category.
+    let facts = Facts::build(bin);
+    let mut uses: HashMap<u64, Vec<(u64, &ApiUse)>> = HashMap::new();
+    for (&function, f) in &facts.functions {
+        for u in &f.apis {
+            uses.entry(u.slot).or_default().push((function, u));
+        }
+    }
+    let has_primary_injection = info.imports.iter().any(|imp| is_primary_injection(&imp.name));
     let mut cap_groups: BTreeMap<&'static str, (&'static str, Vec<CapabilityMatch>)> = BTreeMap::new();
-    let mut slot_category: HashMap<u64, &'static str> = HashMap::new();
     for imp in &info.imports {
         let Some(rule) = rule_for_api(&imp.name) else { continue };
-        let callers = if imp.address != 0 {
-            slot_category.insert(imp.address, rule.category);
-            bin.xref_functions(imp.address).len()
-        } else {
-            0
-        };
-        let entry = cap_groups.entry(rule.category).or_insert((rule.severity, Vec::new()));
-        if !entry.1.iter().any(|m| m.name == imp.name && m.address == imp.address) {
-            entry.1.push(CapabilityMatch { name: imp.name.clone(), library: imp.library.clone(), address: imp.address, callers });
+        if rule.category == "Process injection" && INJECTION_AUX.contains(&api_family(&imp.name)) && !has_primary_injection {
+            continue;
         }
+        let severity = severity_of(rule, &imp.name);
+        let entry = cap_groups.entry(rule.category).or_insert((severity, Vec::new()));
+        // A group is as serious as its most serious import.
+        if severity_rank(severity) < severity_rank(entry.0) {
+            entry.0 = severity;
+        }
+        if entry.1.iter().any(|m| m.name == clean(&imp.name) && m.address == imp.address) {
+            continue;
+        }
+        let mut sites = uses.get(&imp.address).filter(|_| imp.address != 0).cloned().unwrap_or_default();
+        sites.sort_by_key(|(_, u)| u.site);
+        let mut callers: Vec<u64> = sites.iter().map(|(f, _)| *f).collect();
+        callers.sort_unstable();
+        callers.dedup();
+        let mut evidence: Vec<Evidence> = sites
+            .iter()
+            .take(MAX_EVIDENCE)
+            .map(|(f, u)| {
+                let text = if u.module.is_empty() { u.api.clone() } else { format!("{}!{}", u.module, u.api) };
+                Evidence::at_address(EvidenceKind::Call, u.site, &text).in_function(*f, &facts.functions[f].name)
+            })
+            .collect();
+        if evidence.is_empty() && imp.address != 0 {
+            evidence.push(Evidence::at_address(EvidenceKind::Import, imp.address, &imp.name));
+        }
+        entry.1.push(CapabilityMatch {
+            name: clean(&imp.name),
+            library: clean(&imp.library),
+            address: imp.address,
+            callers: callers.len(),
+            evidence,
+        });
     }
     let mut capabilities: Vec<CapabilityCluster> = cap_groups
         .into_iter()
@@ -398,8 +473,7 @@ pub fn build(bin: &Binary) -> TriageReport {
             .then_with(|| a.category.cmp(&b.category))
     });
 
-    // Top referenced strings + strings per function (bounded for speed on large binaries).
-    let mut str_by_fn: HashMap<u64, Vec<String>> = HashMap::new();
+    // Top referenced strings.
     let mut scored_strings: Vec<(usize, usize, TriageString)> = Vec::new();
     for s in bin.strings() {
         let tags = string_tags(&s.value);
@@ -413,19 +487,6 @@ pub fn build(bin: &Binary) -> TriageReport {
                 TriageString { address: s.address, offset: s.offset, value: clipped, xrefs: s.xrefs, tags },
             ));
         }
-        if let Some(addr) = s.address.filter(|_| s.xrefs > 0) {
-            if str_by_fn.len() < 4000 {
-                for fva in bin.xref_functions(addr).into_iter().take(8) {
-                    let list = str_by_fn.entry(fva).or_default();
-                    if list.len() < 4 {
-                        let short: String = s.value.chars().take(60).collect();
-                        if !list.contains(&short) {
-                            list.push(short);
-                        }
-                    }
-                }
-            }
-        }
     }
     scored_strings.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)).then_with(|| a.2.offset.cmp(&b.2.offset)));
     let top_strings: Vec<TriageString> = scored_strings.into_iter().take(25).map(|(_, _, s)| s).collect();
@@ -436,30 +497,43 @@ pub fn build(bin: &Binary) -> TriageReport {
     for f in funcs.iter().filter(|f| !f.is_import_thunk && !f.library) {
         let mut callees = calls.remove(&f.address).unwrap_or_default();
         callees.sort_by_key(|c| (!c.is_import, std::cmp::Reverse(c.count)));
-        let mut caps = Vec::new();
-        let mut cap_score = 0usize;
-        for c in &callees {
-            if let Some(cat) = slot_category.get(&c.address).or_else(|| rule_for_api(&c.name).map(|r| &r.category)) {
-                let s = (*cat).to_string();
-                if !caps.contains(&s) {
-                    let bonus = CAP_RULES.iter().find(|r| r.category == *cat).map_or(1, |r| match r.severity {
-                        "high" => 25,
-                        "medium" => 12,
-                        _ => 4,
-                    });
-                    cap_score += bonus;
-                    caps.push(s);
-                }
+        let own = facts.functions.get(&f.address);
+        // Imports used directly or through a stub, then callees known by name (statically linked).
+        let used = own.iter().flat_map(|f| &f.apis).map(|u| u.api.as_str());
+        let mut caps: Vec<String> = Vec::new();
+        let mut weights: BTreeMap<&str, usize> = BTreeMap::new();
+        for name in used.chain(callees.iter().map(|c| c.name.as_str())) {
+            let Some(rule) = rule_for_api(name) else { continue };
+            if rule.category == "Process injection" && INJECTION_AUX.contains(&api_family(name)) && !has_primary_injection {
+                continue;
+            }
+            let weight = match severity_of(rule, name) {
+                "high" => 25,
+                "medium" => 12,
+                _ => 4,
+            };
+            if !caps.iter().any(|c| c == rule.category) {
+                caps.push(rule.category.to_string());
+            }
+            let best = weights.entry(rule.category).or_default();
+            *best = (*best).max(weight);
+        }
+        let cap_score: usize = weights.values().sum();
+        let mut strings: Vec<String> = Vec::new();
+        for (address, _) in own.iter().flat_map(|f| &f.strings) {
+            let Some(&i) = bin.string_by_va.get(address) else { continue };
+            let short: String = bin.strings()[i].value.chars().take(60).collect();
+            if strings.len() < 4 && !strings.contains(&short) {
+                strings.push(short);
             }
         }
-        let strings = str_by_fn.remove(&f.address).unwrap_or_default();
         let score = cap_score + strings.len() * 6 + f.xrefs.min(20) * 2 + f.instructions.min(200) / 20;
-        let callee_names: Vec<String> = callees.into_iter().take(8).map(|c| c.name).collect();
+        let callee_names: Vec<String> = callees.into_iter().take(8).map(|c| clean(&c.name)).collect();
         scored_fns.push((
             score,
             TriageFunction {
                 address: f.address,
-                name: f.name.clone(),
+                name: clean(&f.name),
                 size: f.size,
                 instructions: f.instructions,
                 xrefs: f.xrefs,
@@ -496,6 +570,10 @@ mod tests {
         assert!(string_tags("/etc/passwd").contains(&"path".to_string()));
         assert!(string_tags("plain message").is_empty());
         assert!(!looks_like_ipv4("999.1.2.3"));
+        assert!(!looks_like_ipv4("<assemblyIdentity version=\"6.0.0.0\" />"));
+        assert!(!looks_like_ipv4("mscorlib, Version=4.0.0.0, Culture=neutral"));
+        assert!(looks_like_ipv4("version=6.0.0.0 server=10.0.0.1"));
+        assert!(!string_tags("<?xml version='1.0'?><a v='1.2.3.4'/>").contains(&"ip".to_string()));
         assert!(!looks_like_ipv4("1.2.3"));
     }
 
@@ -505,6 +583,18 @@ mod tests {
         assert_eq!(rule_for_api("RegSetValueExW").map(|r| r.severity), Some("high"));
         assert_eq!(rule_for_api("GetProcAddress").map(|r| r.severity), Some("info"));
         assert!(rule_for_api("strlen").is_none());
+    }
+
+    #[test]
+    fn resume_thread_alone_is_not_process_injection() {
+        let mut bin = Binary::load("t", crate::facts::tests::thunked("ResumeThread")).unwrap();
+        bin.analyze();
+        let rep = build(&bin);
+        assert!(
+            rep.capabilities.iter().all(|c| c.category != "Process injection"),
+            "ResumeThread alone must not trigger Process injection: {:?}",
+            rep.capabilities
+        );
     }
 
     #[test]

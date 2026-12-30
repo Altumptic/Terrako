@@ -8,6 +8,7 @@ import { memory, type DiffReport } from "./engine/memory";
 import { pickFile } from "./files";
 import { withAnswer } from "./annotate";
 import { getLang, t } from "./i18n";
+import { readLayout, saveLayout } from "./layout";
 import { triageText } from "./triageReport";
 import { runScript } from "./scripting";
 import type { AnalysisStats, Annotations, BinaryInfo, FunctionSummary, InsnPatch, Instruction, SearchKind, TriageReport } from "./engine/types";
@@ -26,6 +27,8 @@ interface State {
   info: BinaryInfo | null;
   stats: AnalysisStats | null;
   triage: TriageReport | null;
+  /** A file offset the byte view should show next. */
+  hexJump: number | null;
   functions: FunctionSummary[];
   /** Path on disk (desktop only), used for "recent files". */
   path: string | null;
@@ -52,7 +55,12 @@ interface State {
   menuOpen: boolean;
   aboutOpen: boolean;
   prefsOpen: boolean;
+  profileOpen: boolean;
   shortcutsOpen: boolean;
+  learnOpen: boolean;
+  agentTermOpen: boolean;
+  gitSyncOpen: boolean;
+  tourOpen: boolean;
   /** Help → Check for updates (desktop app only). */
   updateOpen: boolean;
   aiSettingsOpen: boolean;
@@ -63,7 +71,7 @@ interface State {
   /** Analysis → Function memory dialog. */
   memoryOpen: boolean;
   /** Analysis → Compare with another file: the second file and the match report. */
-  compare: null | { other: Session; name: string; report: DiffReport };
+  compare: null | { other: Session; name: string; sha256: string; report: DiffReport };
   assistant: null | {
     title: string;
     /** The first question as the model got it (English), for follow-ups. */
@@ -81,6 +89,8 @@ interface State {
     asking?: boolean;
     /** File triage only: the report that was sent, for follow-up questions. */
     report?: string;
+    /** Tool names invoked by the assistant in agent mode. */
+    toolsUsed?: string[];
   };
   /** Assistant → Name many functions…: suggestions for functions that still have automatic names. */
   batchName: null | BatchName;
@@ -109,6 +119,8 @@ interface State {
   loadRecent(): Promise<void>;
   goto(va: number, opts?: { tab?: CenterTab; record?: boolean }): void;
   setCursor(va: number): void;
+  /** Shows the bytes at a file offset, mapped to an address or not. */
+  gotoOffset(offset: number): void;
   back(): void;
   forward(): void;
   rename(va: number, name: string): Promise<void>;
@@ -139,7 +151,11 @@ interface State {
   /** Refreshes derived state after an engine-side edit. */
   afterEdit(reanalyzed: boolean): Promise<void>;
   setNoreturn(va: number, noreturn: boolean): Promise<void>;
-  askAssistant(task: "explain" | "name" | "suspicious" | "triage"): Promise<void>;
+  askAssistant(task: "explain" | "name" | "suspicious" | "triage" | "agent"): Promise<void>;
+  /** Ask the assistant to weigh arguments for and against a weakness finding. */
+  askWeakness(title: string, reason: string, address: number | null): Promise<void>;
+  /** Reload annotations/functions after a live external MCP write. */
+  refreshLive(): Promise<void>;
   /** Saves a concise summary from the assistant as a comment on the function. */
   applyAssistantComment(va: number, text: string): Promise<void>;
   /** A follow-up question about the function in the assistant dialog. */
@@ -196,6 +212,7 @@ export const useStore = create<State>((set, get) => ({
   info: null,
   stats: null,
   triage: null,
+  hexJump: null,
   functions: [],
   path: null,
   loading: null,
@@ -205,8 +222,8 @@ export const useStore = create<State>((set, get) => ({
   historyIndex: -1,
   sidebarTab: "functions",
   centerTab: "overview",
-  sidebarOpen: true,
-  inspectorOpen: true,
+  sidebarOpen: readLayout().sidebarOpen,
+  inspectorOpen: readLayout().inspectorOpen,
   paletteOpen: false,
   showBytes: false,
   revision: 0,
@@ -217,7 +234,12 @@ export const useStore = create<State>((set, get) => ({
   menuOpen: false,
   aboutOpen: false,
   prefsOpen: false,
+  profileOpen: false,
   shortcutsOpen: false,
+  learnOpen: false,
+  agentTermOpen: false,
+  gitSyncOpen: false,
+  tourOpen: false,
   updateOpen: false,
   aiSettingsOpen: false,
   agentConnectOpen: false,
@@ -247,7 +269,11 @@ export const useStore = create<State>((set, get) => ({
       set({ loading: { name, phase: t("loading.functions") } });
       const info = await session.info();
       const backend = getBackend();
-      const saved = await backend.loadAnnotations(info.hashes.sha256).catch(() => null);
+      let notKept = "";
+      const saved = await backend.loadAnnotations(info.hashes.sha256).catch((e: unknown) => {
+        notKept = reason(e);
+        return null;
+      });
       if (saved) await session.setAnnotations(saved);
       const [stats, functions, annotations, triage] = await Promise.all([
         session.stats(),
@@ -282,6 +308,8 @@ export const useStore = create<State>((set, get) => ({
         "info",
       );
       set({ undoDepth: await session.history() });
+      // Said at once, before any work is done that would be lost.
+      if (notKept) reportNotSaved(notKept);
       if (path && info.format === "pe") {
         const pdb = await session.findPdb(path).catch(() => null);
         if (pdb) await get().loadPdb({ path: pdb });
@@ -290,6 +318,8 @@ export const useStore = create<State>((set, get) => ({
         name: info.file_name,
         path,
         sha256: info.hashes.sha256,
+        // A HEX, S-record or raw image: the signature is of the file, the entry is keyed by the decoded image.
+        ...(info.source_sha256 && info.source_sha256 !== info.hashes.sha256 ? { fileSha256: info.source_sha256 } : {}),
         format: info.format,
         arch: info.arch,
         size: info.file_size,
@@ -338,7 +368,7 @@ export const useStore = create<State>((set, get) => ({
   async close() {
     await get().closeCompare();
     const s = get().session;
-    set({ session: null, info: null, stats: null, triage: null, assistant: null, functions: [], cursor: null, history: [], historyIndex: -1, path: null, debug: null, debugOpen: false, breakpoints: new Set() });
+    set({ session: null, info: null, stats: null, triage: null, hexJump: null, assistant: null, functions: [], cursor: null, history: [], historyIndex: -1, path: null, debug: null, debugOpen: false, breakpoints: new Set() });
     await s?.close().catch(() => {});
     get().loadRecent();
   },
@@ -361,6 +391,10 @@ export const useStore = create<State>((set, get) => ({
       set({ history: h, historyIndex: h.length - 1 });
     }
     set({ cursor: va, centerTab: tab });
+  },
+
+  gotoOffset(offset) {
+    set({ hexJump: offset, centerTab: "hex" });
   },
 
   setCursor(va) {
@@ -642,7 +676,7 @@ export const useStore = create<State>((set, get) => ({
       set({ loading: { name, phase: t("loading.matching") } });
       const report = await memory.diff(session, other);
       await get().closeCompare();
-      set({ loading: null, compare: { other, name: info.file_name, report } });
+      set({ loading: null, compare: { other, name: info.file_name, sha256: info.source_sha256 ?? info.hashes.sha256, report } });
     } catch (e) {
       set({ loading: null });
       other?.close().catch(() => {});
@@ -657,9 +691,99 @@ export const useStore = create<State>((set, get) => ({
     await c.other.close().catch(() => {});
   },
 
+  async refreshLive() {
+    const { session } = get();
+    if (!session) return;
+    const [annotations, functions] = await Promise.all([session.annotations(), session.functions()]);
+    set((s) => ({ annotations, functions, revision: s.revision + 1 }));
+  },
+
+  async askWeakness(wTitle, wReason, va) {
+    const { session, info } = get();
+    if (!desktop || !session) return;
+    const title = t("dlg.ai.weaknessTitle");
+    const asked = `Review weakness: ${wTitle}`;
+    try {
+      const s = await desktop.ai.get();
+      if (!s.endpoint) {
+        get().toast(t("toast.aiOff"), "info");
+        set({ aiSettingsOpen: true });
+        return;
+      }
+      const fnLabel = va != null ? `0x${va.toString(16)}` : info?.file_name ?? "binary";
+      set({ assistant: { title, asked, fn: fnLabel, va, state: "busy", text: "", name: null, host: s.host, local: s.local } });
+      let code = `Finding: ${wTitle}\nReason: ${wReason}\n`;
+      if (va != null) {
+        const ins = await session.disassemble(Math.max(0, va - 16), 20).catch(() => []);
+        if (ins.length > 0) {
+          code += "\nCall-site disassembly:\n" + ins.map((i) => `0x${i.address.toString(16)} ${i.mnemonic} ${i.operands.map((x) => x.t).join("")}`).join("\n");
+        }
+        const f = await session.functionAt(va).catch(() => null);
+        if (f) {
+          const pc = await session.pseudocode(f.address).catch(() => null);
+          if (pc?.lines?.length) {
+            code += "\n\nFunction pseudocode:\n" + pc.lines.slice(0, 80).map((l) => "  ".repeat(l.indent) + l.tokens.map((x) => x.t).join("")).join("\n");
+          }
+        }
+      }
+      const strings = s.redactStrings || s.redactIps ? (await session.strings()).map((x) => x.value) : undefined;
+      const r = await desktop.ai.ask({
+        task: "weakness",
+        lang: getLang(),
+        name: fnLabel,
+        address: fnLabel,
+        arch: info?.arch ?? "unknown",
+        format: info?.format ?? "unknown",
+        code,
+        ...(strings ? { strings } : {}),
+        redactStrings: s.redactStrings,
+        redactIps: s.redactIps,
+      });
+      set({ assistant: { title, asked, fn: fnLabel, va, state: "done", text: r.text, name: null, host: r.host, local: r.local } });
+    } catch (e) {
+      const msg = (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+      if (/^Cancelled$/i.test(msg)) return set({ assistant: null });
+      set({ assistant: { title, asked, fn: "", va: null, state: "error", text: msg, name: null, host: "", local: true } });
+    }
+  },
+
   async askAssistant(task) {
     const { session, cursor, info, triage } = get();
     if (!desktop || !session) return;
+    if (task === "agent") {
+      const title = t("dlg.ai.agentTitle");
+      const asked = "Analyse this binary using tools";
+      try {
+        const s = await desktop.ai.get();
+        if (!s.endpoint) {
+          get().toast(t("toast.aiOff"), "info");
+          set({ aiSettingsOpen: true });
+          return;
+        }
+        set({ assistant: { title, asked, fn: info?.file_name ?? "binary", va: null, state: "busy", text: "", name: null, host: s.host, local: s.local } });
+        const rep = triage ?? (await session.triage());
+        const report = triageText({ name: info?.file_name ?? "?", format: info?.format ?? "?", arch: info?.arch ?? "?", bits: info?.bits ?? 0 }, rep);
+        const strings = s.redactStrings || s.redactIps ? (await session.strings()).map((x) => x.value) : undefined;
+        const r = await desktop.ai.ask({
+          task: "agent",
+          name: info?.file_name ?? "binary",
+          address: info?.entry ? `0x${info.entry.toString(16)}` : "0x0",
+          arch: info?.arch ?? "unknown",
+          format: info?.format ?? "unknown",
+          code: report,
+          lang: getLang(),
+          ...(strings ? { strings } : {}),
+          redactStrings: s.redactStrings,
+          redactIps: s.redactIps,
+        });
+        set({ assistant: { title, asked, fn: info?.file_name ?? "binary", va: null, state: "done", text: r.text, name: null, host: r.host, local: r.local, report, toolsUsed: r.toolsUsed } });
+      } catch (e) {
+        const msg = (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+        if (/^Cancelled$/i.test(msg)) return set({ assistant: null });
+        set({ assistant: { title, asked, fn: "", va: null, state: "error", text: msg, name: null, host: "", local: true } });
+      }
+      return;
+    }
     const asked = { explain: "Explain function", name: "Suggest a name", suspicious: "Flag suspicious behaviour", triage: "Triage binary" }[task];
     const title = t(({ explain: "m.aiExplain", name: "m.aiName", suspicious: "m.aiSuspicious", triage: "m.aiTriage" } as const)[task]);
     if (task === "triage") {
@@ -1068,15 +1192,33 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 
+// Which side panels are shown is remembered, however they were switched.
+useStore.subscribe((s, previous) => {
+  if (s.sidebarOpen !== previous.sidebarOpen || s.inspectorOpen !== previous.inspectorOpen) saveLayout({ sidebarOpen: s.sidebarOpen, inspectorOpen: s.inspectorOpen });
+});
+
 function isCode(info: BinaryInfo | null, va: number): boolean {
   if (!info) return true;
   const s = info.sections.filter((s) => s.vaddr && va >= s.vaddr && va < s.vaddr + Math.max(s.vsize, 1));
   return s.length === 0 ? true : s.some((x) => x.perms.x);
 }
 
+/** The engine's own words, without Electron's wrapping. */
+const reason = (e: unknown) => (e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(e));
+
+/** Names and comments could not be saved or read: a toast now, and a console line that stays. */
+function reportNotSaved(why: string) {
+  const text = t("toast.notSaved", { reason: why });
+  useStore.getState().toast(text, "error");
+  useStore.getState().print(text, "error");
+}
+
 async function persist(session: Session, info: BinaryInfo): Promise<Annotations> {
   const a = await session.annotations();
-  await getBackend().saveAnnotations(info.hashes.sha256, a);
+  // The change stays in the open analysis either way; a failure to save it is shown, not thrown.
+  await getBackend()
+    .saveAnnotations(info.hashes.sha256, a)
+    .catch((e: unknown) => reportNotSaved(reason(e)));
   return a;
 }
 
@@ -1092,7 +1234,7 @@ function download(name: string, blob: Blob) {
 /** A line break, written without an escape sequence. */
 const LF = String.fromCharCode(10);
 
-async function saveText(name: string, text: string, filters: { name: string; extensions: string[] }[]) {
+export async function saveText(name: string, text: string, filters: { name: string; extensions: string[] }[]) {
   const { desktop } = await import("./engine/client");
   if (desktop) {
     const path = await desktop.saveDialog(name, filters);

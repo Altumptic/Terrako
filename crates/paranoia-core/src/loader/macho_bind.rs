@@ -83,6 +83,11 @@ pub fn bind_opcodes(stream: &[u8], segs: &[Seg], ptr_size: u64, lazy: bool) -> V
     let mut out = Vec::new();
     let (mut p, mut ordinal, mut name, mut seg_addr): (usize, i64, &[u8], Option<u64>) = (0, 0, &[], None);
     let mut addr = 0u64;
+    // Total work the `0xc0` (BIND_DO_BIND_ULEB_TIMES_SKIPPING_ULEB) opcode may do across the whole
+    // stream. Its per-opcode cap alone lets a crafted file with many such opcodes spin ~1e12 no-op
+    // iterations (each loop emits nothing when no segment is set), hanging the single engine thread.
+    // A legitimate image never binds more than MAX_BINDS locations, so this never limits real files.
+    let mut budget = MAX_BINDS as u64;
     let emit = |out: &mut Vec<Bind>, addr: u64, name: &[u8], ordinal: i64| {
         if out.len() < MAX_BINDS && !name.is_empty() {
             out.push(Bind { address: addr, name: String::from_utf8_lossy(name).into_owned(), ordinal });
@@ -139,11 +144,16 @@ pub fn bind_opcodes(stream: &[u8], segs: &[Seg], ptr_size: u64, lazy: bool) -> V
             }
             0xc0 => {
                 let (Some(count), Some(skip)) = (uleb(stream, &mut p), uleb(stream, &mut p)) else { break };
-                for _ in 0..count.min(MAX_BINDS as u64) {
+                let n = count.min(budget);
+                for _ in 0..n {
                     if seg_addr.is_some() {
                         emit(&mut out, addr, name, ordinal);
                     }
                     addr = addr.wrapping_add(skip).wrapping_add(ptr_size);
+                }
+                budget -= n;
+                if budget == 0 {
+                    break;
                 }
             }
             _ => break, // threaded binds and unknown opcodes: stop rather than guess

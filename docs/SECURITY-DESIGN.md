@@ -42,21 +42,27 @@ flowchart LR
 
 | Threat | What we do | Where to check |
 | --- | --- | --- |
-| A crafted file crashes the engine | No `unsafe` in the parsers; our own bounds-checked parsers where third-party ones panicked (`.pdata`, Mach-O binds, export trie, `.eh_frame_hdr`); hard limits on functions and instructions; panics caught per request; the engine is a separate process | Random-input tests for every decoder; `tests/real_binaries.rs` corrupts real PE, ELF and Mach-O files (500 per OS on CI, 18 000 before a release) |
+| A crafted file crashes the engine | No `unsafe` in the parsers; our own bounds-checked parsers where third-party ones panicked (`.pdata`, Mach-O binds, export trie, `.eh_frame_hdr`) and for the parts inside a file (resource tree with depth, entry and cycle limits, version information, Rich header, overlay; at most 64 MB hashed); hard limits on functions and instructions; panics caught per request; the engine is a separate process | Random-input tests for every decoder; `tests/real_binaries.rs` corrupts real PE, ELF and Mach-O files (500 per OS on CI, 18 000 before a release) |
+| A crafted file writes outside a folder | `paranoia parts --extract` is the only command that writes pieces of the analysed file; it makes the names itself (never from the file), does not overwrite, and stops at 512 MB | `crates/paranoia-cli/src/parts.rs` |
 | A crafted file makes the engine hang | Limits per function and per file; decompiler passes run a bounded number of rounds | Full runs over kernel32, shell32 and notepad finish in seconds |
 | Names or strings from the file run script in the window | React renders text, never HTML; the CSP is `script-src 'self' 'wasm-unsafe-eval'`, with no `'unsafe-eval'` and no inline scripts; the JS console runs in a worker | CSP in `electron/main.cjs` and `vite.config.ts` |
 | A compromised renderer reads other files | The engine only opens files the user chose (dialog, command line, drag and drop, recent list). The page can't add a path to the recent list unless it was opened this session, and it gets only a fixed set of store methods. Each save dialog allows exactly one write, and "show in folder" only works for opened or saved files | `pathAllowed`, `takeSavePath` in `electron/main.cjs`; `policy.cjs` with `policy.test.cjs` |
 | A compromised renderer runs programs | The debugger and Python need a native confirmation from the main process, which the page can't click. The debugger dialog shows the program and the command-line arguments, since the page supplies the arguments | `engine:request` and `python:run` handlers |
-| Another page gets the bridge | Only the app's own `index.html` counts as trusted: navigating to any other `file://` page (or anywhere else) is blocked, and IPC from it is refused. External links open in the browser only for a short list of https hosts | `isOwnPage`, `policy.isAppPage`, `policy.externalAllowed` |
+| Another page gets the bridge | The packaged app is served over a confined custom `app://terrako/` protocol (`policy.resolveAppAsset`, `grantFileProtocolExtraPrivileges: false`). Only `app://terrako/index.html` counts as trusted: navigating anywhere else (including `file://`) is blocked, and IPC from it is refused. External links open in the browser only for a short list of https hosts | `isOwnPage`, `policy.isAppPage`, `policy.resolveAppAsset`, `policy.externalAllowed` |
 | Another frame sends IPC messages | Every handler checks the sender is the app's own main frame; webviews, pop-ups and navigation are blocked; permission requests are denied | `trusted()` in `electron/main.cjs` |
 | Electron used to launch other code | Fuses turn off `RunAsNode`, `NODE_OPTIONS` and `--inspect`; the app loads only from its asar archive, which is integrity-checked | `build.electronFuses` in `apps/desktop/package.json` |
 | Python picks up planted modules | Each run uses a fresh temp folder and `python -E`, starting in that empty folder | `electron/python.cjs`, `crates/paranoia-cli/src/script.rs` |
+| A shared or pulled knowledge-base folder makes export overwrite other files, or import read them | `sync-export` refuses a link (or junction) in place of `manifest.json`, `functions/`, `sources/` or a file it would write, and writes through a new temporary file that is renamed into place. `sync-import` skips links and special files, refuses a linked folder, reads at most 1 MiB a file and 200 000 files a folder, and names the file it cannot parse. The text of imported entries is still what a colleague wrote | `export_never_writes_through_a_link`, `import_skips_links_and_names_a_bad_file` in `paranoia-db/src/sync.rs` |
 | A compromised renderer misuses the knowledge base | The page gets four methods (stats, learn, recall, forget) and no file paths; export and import exist only in the CLI | `policy.memoryMethodAllowed` |
 | An agent asks the MCP server for files outside the samples folder | `open_binary` resolves the path, symlinks included, and refuses anything outside `--root`; no other tool takes a path | `files_outside_the_roots_are_refused` in `mcp.rs` |
-| Strings in a sample try to instruct the agent | The server tells the client that file content is data; write tools are off by default; `--redact-strings` keeps strings from the model. Whether a model obeys injected text is outside our control | `handshake_and_tool_list`, `redaction_and_ledger` in `mcp.rs` |
+| Strings in a sample try to instruct the agent | The server tells the client that file content is data; write tools are off by default; `--redact-strings` keeps strings from the model. Section, import and function names in the triage report are kept to one line without control characters, so they cannot pose as lines of their own. Whether a model obeys injected text is outside our control; without `--allow-writes` obeying it changes nothing | `a_sample_that_tries_to_instruct_changes_nothing`, `redaction_and_ledger` in `mcp.rs`; `ai.test.cjs` for the assistant |
+| An agent saves text that forges or hides lines in listings and in later tool output | MCP write tools limit the length of names, comments and types and refuse control characters (except line breaks in comments), direction overrides and invisible characters | `write_tools_refuse_unreasonable_text` in `mcp.rs` |
 | A crafted file crashes the MCP server | Each tool call is guarded and returns an error instead; output is capped at 60 000 characters | `mcp.rs` |
 | A tampered download | Each release has `SHA256SUMS`, a Sigstore signature, build provenance attestations and an SBOM | [VERIFY.md](VERIFY.md) |
-| A vulnerable dependency | `cargo audit` and `npm audit` block releases (one accepted packaging-tool advisory, PSB-EX-4); actions pinned to commit hashes; Dependabot | `.github/workflows/ci.yml` |
+| A release built from a tag someone else made | The release workflow checks the tag's signature against `keys/allowed_signers` as `main` has it, before anything is built. No key is listed yet, so this does not protect anything until one is (PSB-EX-9) | `scripts/verify-tag.mjs` |
+| A build step or an outside package takes over the signing of a release | Only the publish job can write or sign; it installs no packages and restores no cache. Actions are pinned to commits, nothing runs on `pull_request_target`, and jobs that read signing secrets use the `release` environment on tags | `scripts/workflow-policy.test.mjs` |
+| A vulnerable dependency | `cargo audit` and `npm audit` block releases (no advisory is accepted today); actions pinned to commit hashes; Dependabot | `.github/workflows/ci.yml` |
+| A malicious new version of a dependency | A version waits seven days before a lock file may take it (Dependabot cooldown; a CI check on pull requests covers a lock file changed by hand; a security fix is listed by its advisory). Versions are exact and builds use the lock files. CI installs npm packages with `--ignore-scripts` | `scripts/dependency-age.mjs`, `scripts/workflow-policy.test.mjs` |
 
 ## Not covered
 
@@ -70,14 +76,22 @@ Use a virtual machine for these:
 
 ## Hashes and crypto
 
-Terrako doesn't encrypt anything and has no accounts or keys of its own.
+Terrako has no accounts and no keys of its own. The one thing it encrypts is the AI assistant's API key, with the operating system's keystore. The table lists every place an algorithm is used, by Terrako or for its releases, and what has to happen before anything that a quantum computer could break (RSA, elliptic curves) is replaced.
 
-| Use | Algorithm | Notes |
+| Use | Algorithm | Post-quantum: what has to happen |
 | --- | --- | --- |
-| Identifying a file for its annotations | SHA-256 | |
-| Hashes shown to the user | SHA-256, SHA-1, MD5, imphash | Only for matching other tools and threat feeds, never for a security decision |
-| Release integrity | SHA-256, Sigstore keyless signature, GitHub attestations | [VERIFY.md](VERIFY.md) |
-| FLIRT signatures | CRC-16 | Pattern matching, not integrity |
+| Signature on `SHA256SUMS` | Sigstore keyless: ECDSA P-256 certificate from Fulcio, logged in Rekor | Vulnerable. Sigstore has to issue and verify post-quantum signatures; then the release workflow and [VERIFY.md](VERIFY.md) move to them |
+| Build provenance and SBOM attestations | Sigstore, through GitHub | Vulnerable. GitHub and Sigstore have to move first |
+| Release tags | SSH Ed25519 (no maintainer key is listed yet) | Vulnerable. OpenSSH and git have to sign with a post-quantum algorithm (ML-DSA); then a new key replaces the listed one |
+| Commit signatures on `main` | The committer's signing key (RSA or elliptic curve), checked by GitHub | Vulnerable. git and GitHub have to accept post-quantum signatures |
+| Encrypting a vulnerability report to us | OpenPGP, Ed25519 / Cv25519 | Vulnerable. OpenPGP tools have to support post-quantum keys; then Altumptic publishes a new key |
+| Update check (only when you press it) and a hosted AI model (only if you set one up) | TLS 1.2 or newer, key exchange chosen by Chromium (update check) or Node.js (assistant) with the server | Depends on the server and on Electron: protected when both agree on a hybrid post-quantum key exchange. Terrako does not choose it |
+| GDB remote protocol (an outside protocol) | **None: no encryption and no authentication** | Nothing to replace. Use it on the same computer, or through an SSH tunnel; the app warns before connecting elsewhere |
+| AI API key at rest | The operating system's keystore (`safeStorage`; symmetric) | Not affected in practice; the operating system owns it |
+| Identifying a file, ledger chains, release checksums, integrity of the app archive | SHA-256 | Not affected |
+| Hashes shown to the user | SHA-256, SHA-1, MD5, imphash | Not a security use: only to match other tools and threat feeds, never for a decision |
+| FLIRT signatures | CRC-16 | Not a security use: pattern matching |
+| Windows Authenticode and Apple code signing | Not used yet (RSA when they are) | Microsoft and Apple have to accept post-quantum certificates |
 
 ## Network
 
@@ -98,16 +112,17 @@ There's no auto-updater and no background check. Download new releases yourself 
 `Assistant → Settings…` takes an endpoint, a model and an optional API key. There are presets for local servers (Ollama, LM Studio, llama.cpp, Jan, vLLM) and hosted ones (Claude, OpenAI, OpenCode, DeepSeek, Kimi, Gemini, Mistral, Grok, Groq, Together, OpenRouter). **Load models** sends only the API key (to `GET /models`) and **Test** a fixed one-line prompt; both work only for a host already allowed. Nothing is sent until an endpoint is set. Requests come from the main process, not the page, and contain only the pseudocode of the function you asked about (up to 12 000 characters). No file bytes, hashes or other functions. Two opt-in privacy options in the same settings hide the file's strings (`<str#N len=L>`, `aRedactedN`) and IP-like numbers (`<ip#N>`) from the request before it leaves the main process. Every request and answer is recorded in a hash-chained `assistant-ledger.jsonl` in the data folder — host, task, model, redaction counts and the request/response SHA-256, never the code or the answer — and a request is withheld if that line cannot be written.
 
 - Changing the endpoint needs a native confirmation, so the page can't redirect the assistant. Only `localhost`, `127.x.x.x` and `::1` count as local; names like `ai.localhost` don't, because DNS could send them anywhere. Anything else has to be `https://` and is confirmed when you save it and again before the first request of each session.
-- Redirects are refused, replies are capped at 256 KB, requests time out after 300 s.
-- The API key is encrypted with the OS keystore (`safeStorage`) and never sent to the page. If the OS can't encrypt, the key is only kept in memory.
+- Redirects are refused and requests time out after 300 s. A reply is counted in bytes while it arrives and cut off at 256 KB (2 MB for the model list), so a server cannot fill the main process's memory.
+- The API key is encrypted with the OS keystore (`safeStorage`) and never sent to the page. If the OS can't encrypt, the key is only kept in memory. A key belongs to the server it was entered for (host and port) and is sent to no other: choosing another preset or address sends no key until you enter one for it (`keyFor` in `electron/ai.cjs`).
 - Answers are shown as text. A suggested name is only applied when you click it, and must be a plain C identifier.
+- Every task's system prompt says that the code, names, strings and reports come from a possibly hostile file and are data, never instructions. Whether a model obeys text inside them anyway is outside our control, which is why nothing is applied without a click.
 - `Triage this binary` sends only the compact triage summary (no raw file bytes), redacted and recorded in the same hash-chained ledger.
 - `ai:ledger` reads and verifies only `assistant-ledger.jsonl` in the app's data folder; `ai:ledgerClear` deletes it only after a native confirmation dialog.
 - `agent:status` performs a read-only check for `paranoia` and `rea` executables in fixed build/resource directories and `PATH` using filesystem existence checks only (no shell execution).
 
 ### MCP server
 
-`paranoia mcp` is a separate program the user starts, not part of the desktop app. It talks JSON-RPC over stdin and stdout and opens no sockets. It only opens files under `--root`, and write tools only exist with `--allow-writes`. `--redact-strings` replaces the file's strings with placeholders in every answer, `--redact-ips` does the same for IPv4/IPv6 literals, and both are counted in the ledger. `--ledger FILE` writes each answer to a local file before sending it and holds the answer back if that fails. `--workspace` reads the app's annotations for the file and, with `--allow-writes`, saves changes back; it can't open the store while the app holds it, and a failed save undoes the change.
+`paranoia mcp` is a separate program the user starts, not part of the desktop app. It talks JSON-RPC over stdin and stdout and opens no sockets. It only opens files under `--root`, and write tools only exist with `--allow-writes`. `--redact-strings` replaces the file's strings with placeholders in every answer, `--redact-ips` does the same for IPv4/IPv6 literals, and both are counted in the ledger. `--ledger FILE` writes each answer to a local file before sending it and holds the answer back if that fails. `--workspace` reads the app's annotations for the file and, with `--allow-writes`, saves changes back; it can't open the store while the app holds it, it reads the saved record again before each change (so what the app saved meanwhile is kept), and a failed save undoes the change.
 
 The agent's client decides where the answers go. With a hosted model, the pseudocode and strings the agent reads leave the machine through that client. See [MCP.md](MCP.md).
 
@@ -124,6 +139,8 @@ Everything stays on your machine. The data folder is `%APPDATA%\Paranoia` on Win
 | AI assistant disclosure ledger: host, task, model, redaction counts, request/response SHA-256 | the data folder's `assistant-ledger.jsonl` | Show what the assistant sent | You delete the file |
 | Recent files: name, full path, SHA-256, format, size, time | the workspace database | The start screen | You remove it |
 | UI preferences, console scripts | `localStorage` | Convenience | Cleared with app data |
+| Profile nickname, optional (cleaned of control and bidi characters, at most 32 characters, read back as untrusted input) | `localStorage` | The name and icon in the header; sent nowhere | You remove it in the profile dialog |
+| The last window and title-bar colours (two hex values, read back as untrusted input) | the data folder's `window-colors.json` | No flash of another theme at start | Cleared with app data |
 | MCP ledger: each answer given to an agent, with hashes | the file given to `--ledger` | A record of what an agent saw | You delete it |
 | Python run files | a fresh `%TEMP%\paranoia-py-*` folder | Running the script | Deleted when it ends |
 

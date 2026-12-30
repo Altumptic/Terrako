@@ -22,6 +22,67 @@ export function formatSize(n: number, units: SizeUnits, locale: string): string 
   return `${f(n / 1024 / 1024, 1)} ${units.mb}`;
 }
 
+/* ---------------------------------------------------------------- warnings */
+
+/** The directory name in the loader's fixed sentence about a damaged PE directory (loader/pe.rs), else null. */
+export function damagedDirectory(warning: string): string | null {
+  return /^The (export|import|resource|exception|certificate|base relocation|debug|TLS|load configuration|\.NET) directory is damaged and was skipped\.$/.exec(warning)?.[1] ?? null;
+}
+
+/* ---------------------------------------------------------------- inside the file */
+
+const VERSION_KEYS = ["CompanyName", "ProductName", "FileDescription", "FileVersion", "ProductVersion", "OriginalFilename", "InternalName", "LegalCopyright"] as const;
+export type VersionKey = (typeof VERSION_KEYS)[number];
+
+/** Version strings with the usual names first; names the file made up keep their order at the end. */
+export function versionRows(pairs: readonly { key: string; value: string }[]): { key: string; known: VersionKey | null; value: string }[] {
+  const known = (k: string) => (VERSION_KEYS as readonly string[]).indexOf(k);
+  const rank = (k: string) => (known(k) < 0 ? VERSION_KEYS.length : known(k));
+  return pairs
+    .filter((p) => p.value !== "")
+    .map((p) => ({ key: p.key, known: known(p.key) < 0 ? null : (p.key as VersionKey), value: p.value }))
+    .sort((a, b) => rank(a.key) - rank(b.key));
+}
+
+export type ExecutionLevel = "asInvoker" | "highestAvailable" | "requireAdministrator";
+
+export function executionLevel(level: string | null): ExecutionLevel | null {
+  return level === "asInvoker" || level === "highestAvailable" || level === "requireAdministrator" ? level : null;
+}
+
+/** Whether there is anything worth a section of its own. */
+export function hasParts(p: {
+  version: readonly unknown[];
+  file_version: string | null;
+  manifest: unknown;
+  resources: readonly unknown[];
+  overlay: unknown;
+  certificate: unknown;
+  rich: readonly unknown[];
+  embedded: readonly unknown[];
+  go_modules: readonly unknown[];
+  warnings: readonly unknown[];
+}): boolean {
+  return (
+    p.manifest != null ||
+    p.overlay != null ||
+    p.certificate != null ||
+    p.file_version != null ||
+    [p.version, p.resources, p.rich, p.embedded, p.go_modules, p.warnings].some((list) => list.length > 0)
+  );
+}
+
+/* ---------------------------------------------------------------- fingerprint */
+
+/**
+ * The file's own SHA-256 and size when the engine analysed something else: Intel HEX, S-record and raw images
+ * are decoded first, and `hashes` and `file_size` then describe that image. Null when they describe the file.
+ */
+export function decodedFrom(info: Pick<BinaryInfo, "hashes" | "source_sha256" | "source_size">): { sha256: string; size: number } | null {
+  const { source_sha256: sha256, source_size: size, hashes } = info;
+  return sha256 && size != null && sha256 !== hashes.sha256 ? { sha256, size } : null;
+}
+
 /* ---------------------------------------------------------------- functions */
 
 /** Automatic names given by the engine to functions nobody named (same rule as explain.ts; this file must stay import-free). */

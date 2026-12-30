@@ -1,13 +1,22 @@
 import { Bookmark, MessageSquare } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
+import { useAppearance } from "../appearance";
 import { desktop } from "../engine/client";
 import type { Xref } from "../engine/types";
 import { explainFunction, glossOf, isAutoName } from "../explain";
 import { useT, type Key, type TFunction } from "../i18n";
+import { FileSquare } from "../stitch/FileSquare";
+import { fromHex } from "../stitch/hash";
+import { reportArtSvg } from "../stitch/reportArt";
+import { signatureSvg } from "../stitch/svg";
+import { asText } from "../stitch/text";
+import { weave } from "../stitch/weave";
 import { withKeys } from "../shortcuts";
-import { fmtAddr, hex, useStore } from "../store";
+import { fmtAddr, hex, saveText, useStore } from "../store";
 import type { Facts } from "../useFacts";
+import { decodedFrom } from "./overview/logic";
+import { useFormatSize } from "./overview/shared";
 
 const KIND_KEY: Record<Xref["kind"], Key> = { call: "xref.call", jump: "xref.jump", data: "xref.data" };
 const LIST_LIMIT = 12;
@@ -40,14 +49,39 @@ function FileColumn() {
   const entry = main?.address ?? info.entry ?? functions[0]?.address ?? null;
   const strings = stats?.strings ?? 0;
 
-  const copy = async () => {
-    const text = `SHA-256: ${info.hashes.sha256}\nMD5: ${info.hashes.md5}`;
+  const size = useFormatSize();
+  // A HEX, S-record or raw image: the file and the image decoded from it have different fingerprints, both shown.
+  const file = decodedFrom(info);
+  const prints = [
+    ...(file ? [{ label: t("about.sha256.file"), value: file.sha256 }] : []),
+    { label: t(file ? "about.sha256.image" : "about.sha256"), value: info.hashes.sha256 },
+    { label: t(file ? "about.md5.image" : "about.md5"), value: info.hashes.md5 },
+  ];
+  // The square is of the file as it is on disk, which is what altumptic.com/stitch hashes too.
+  const signed = file?.sha256 ?? info.hashes.sha256;
+  const save = async (name: string, svg: string) => {
+    try {
+      await saveText(name, svg, [{ name: "SVG", extensions: ["svg"] }]);
+    } catch (e) {
+      st().toast(t("sig.saveFail", { message: e instanceof Error ? e.message : String(e) }), "error");
+    }
+  };
+  const copyText = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       st().toast(t("common.copied"), "success");
     } catch {
       st().toast(t("common.copyFailed"), "error");
     }
+  };
+  const copy = () => copyText(prints.map((p) => `${p.label}: ${p.value}`).join("\n"));
+  const [sigHidden, setSigHidden] = useState<boolean>(() => {
+    try { return localStorage.getItem("paranoia.sig.hidden") === "1"; } catch { return false; }
+  });
+  const toggleSig = () => {
+    const next = !sigHidden;
+    setSigHidden(next);
+    try { localStorage.setItem("paranoia.sig.hidden", next ? "1" : "0"); } catch { /* ignore */ }
   };
 
   return (
@@ -89,18 +123,39 @@ function FileColumn() {
           {t("about.fingerprint")}
         </h2>
         <dl className="print">
-          <dt>{t("about.sha256")}</dt>
-          <dd className="mono" title={info.hashes.sha256}>
-            {shortHash(info.hashes.sha256)}
-          </dd>
-          <dt>{t("about.md5")}</dt>
-          <dd className="mono" title={info.hashes.md5}>
-            {shortHash(info.hashes.md5)}
-          </dd>
+          {prints.map((p) => (
+            <Fragment key={p.label}>
+              <dt>{p.label}</dt>
+              <dd className="mono" title={p.value}>
+                {shortHash(p.value)}
+              </dd>
+            </Fragment>
+          ))}
         </dl>
+        {file && <p className="print-note">{t("about.print.decoded", { file: size(file.size), image: size(info.file_size) })}</p>}
         <button className="btn sm" onClick={copy}>
           {t("common.copy")}
         </button>
+        <button className="btn sm" onClick={toggleSig}>
+          {t(sigHidden ? "sig.show" : "sig.hide")}
+        </button>
+        {!sigHidden && (
+        <div className="sig">
+          <FileSquare sha256={signed} size={136} label={t("sig.label")} />
+          <p className="print-note">{t(file ? "sig.note.decoded" : "sig.note")}</p>
+          <div className="sig-actions">
+            <button className="btn sm" onClick={() => save(`${info.file_name}.signature.svg`, signatureSvg(signed))}>
+              {t("sig.save")}
+            </button>
+            <button className="btn sm" onClick={() => copyText(asText(weave(fromHex(signed))))}>
+              {t("sig.copyText")}
+            </button>
+            <button className="btn sm" title={t("sig.saveQr.hint")} onClick={() => save(`${info.file_name}.sha256-qr.svg`, reportArtSvg(signed).qr)}>
+              {t("sig.saveQr")}
+            </button>
+          </div>
+        </div>
+        )}
       </section>
     </>
   );
@@ -127,6 +182,8 @@ function FunctionColumn({ facts }: { facts: Facts }) {
   const { fn, callees, callers, addr } = facts;
 
   const taken = useMemo(() => new Set(functions.map((f) => f.name)), [functions]);
+  const isEntry = Boolean(fn && info?.entry != null && fn.address === info.entry);
+  const isExport = Boolean(fn && info?.exports?.some((ex) => ex.address === fn.address));
   const explained = useMemo(
     () =>
       fn
@@ -140,15 +197,18 @@ function FunctionColumn({ facts }: { facts: Facts }) {
             xrefs: fn.xrefs,
             library: fn.library,
             isImportThunk: fn.is_import_thunk,
+            isEntry,
+            isExport,
             callees,
             taken,
           })
         : null,
-    [fn, callees, taken],
+    [fn, callees, taken, isEntry, isExport],
   );
 
   // The assistant is optional: its button appears only when the desktop app has an endpoint set.
   const [ai, setAi] = useState<{ host: string; local: boolean } | null>(null);
+  const showInspectorAi = useAppearance((s) => s.prefs.showInspectorAi);
   const revision = useStore((s) => s.revision);
   useEffect(() => {
     if (!desktop) return;
@@ -199,8 +259,12 @@ function FunctionColumn({ facts }: { facts: Facts }) {
               </button>
             </div>
           )}
-          {ai && (
-            <button className="link-btn" onClick={() => useStore.getState().askAssistant("explain")} title={t(ai.local ? "panel.assistant.local" : "panel.assistant.remote", { host: ai.host })}>
+          {showInspectorAi && (
+            <button
+              className="btn sm"
+              onClick={() => (ai ? useStore.getState().askAssistant("explain") : useStore.getState().set("aiSettingsOpen", true))}
+              title={ai ? t(ai.local ? "panel.assistant.local" : "panel.assistant.remote", { host: ai.host }) : t("m.aiSettings")}
+            >
               {t("panel.assistant.ask")}
             </button>
           )}
@@ -238,7 +302,12 @@ function FunctionColumn({ facts }: { facts: Facts }) {
           <h2 id="insp-callers" className="insp-h">
             {t("panel.calledBy")}
           </h2>
-          {direct.length === 0 && <p className="insp-muted">{t("panel.calledBy.none")}{callers.length > 0 && ` ${t("panel.addressTaken")}`}</p>}
+          {direct.length === 0 && (
+            <p className="insp-muted">
+              {t(isEntry ? "panel.calledBy.entry" : isExport ? "panel.calledBy.export" : "panel.calledBy.none")}
+              {callers.length > 0 && ` ${t("panel.addressTaken")}`}
+            </p>
+          )}
           {callerRows.length > 0 && (
             <ul className="plain-list">
               {callerRows.slice(0, 200).map((x) => (

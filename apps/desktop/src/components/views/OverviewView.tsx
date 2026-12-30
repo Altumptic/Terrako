@@ -6,8 +6,10 @@ import { useLang, useT, type Key } from "../../i18n";
 import { fmtAddr, useStore } from "../../store";
 import { AboutHeading } from "../overview/AboutHeading";
 import { Triage } from "../overview/Triage";
+import { Parts } from "../overview/Parts";
+import { Weaknesses } from "../overview/Weaknesses";
 import { EntropyChart } from "../overview/EntropyChart";
-import { ENTROPY_PACKED, accessWords, functionCounts, mainSections, protectionCount, protections, sectionAt, type SectionRow } from "../overview/logic";
+import { ENTROPY_PACKED, accessWords, damagedDirectory, decodedFrom, functionCounts, mainSections, protectionCount, protections, sectionAt, type SectionRow } from "../overview/logic";
 import { useFormatSize } from "../overview/shared";
 import "../overview/overview.css";
 
@@ -104,11 +106,14 @@ export function OverviewView({ heading = true }: { heading?: boolean }) {
 
       {info.warnings.length > 0 && (
         <section className="ab-warn" aria-label={t("about.warnings")}>
-          {info.warnings.map((w) => (
-            <p key={w}>
-              <AlertTriangle size={14} aria-hidden="true" /> <span>{w}</span>
-            </p>
-          ))}
+          {info.warnings.map((w) => {
+            const damaged = damagedDirectory(w);
+            return (
+              <p key={w}>
+                <AlertTriangle size={14} aria-hidden="true" /> <span>{damaged ? t("about.warn.damaged", { name: damaged }) : w}</span>
+              </p>
+            );
+          })}
         </section>
       )}
 
@@ -148,6 +153,10 @@ export function OverviewView({ heading = true }: { heading?: boolean }) {
       </div>
 
       {triage && <Triage info={info} triage={triage} />}
+
+      <Parts />
+
+      <Weaknesses />
 
       <section aria-labelledby="ab-sec-h" className="ab-secs">
         <h2 id="ab-sec-h" className="ab-h">
@@ -258,7 +267,7 @@ function Details({ info }: { info: BinaryInfo }) {
         <h3 className="ab-h2">{t("about.details.hashes")}</h3>
         <dl className="ab-kv">
           <div>
-            <dt>SHA-1</dt>
+            <dt>{decodedFrom(info) ? t("about.sha1.image") : "SHA-1"}</dt>
             <dd className="mono selectable">{info.hashes.sha1}</dd>
           </div>
           {info.hashes.imphash && (

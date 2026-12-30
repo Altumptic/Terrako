@@ -26,6 +26,25 @@ test("protections: PE names, unknown names fall back to the engine's own name", 
   assert.deepEqual(list.map((p) => [p.id, p.tech]), [["aslr", "ASLR"], ["nx", "DEP"], ["cfg", "CFG"], ["unknown", "Mystery"]]);
 });
 
+test("damaged-directory warnings are recognised, so they can be shown in the reader's language", () => {
+  assert.equal(L.damagedDirectory("The load configuration directory is damaged and was skipped."), "load configuration");
+  assert.equal(L.damagedDirectory("The .NET directory is damaged and was skipped."), ".NET");
+  assert.equal(L.damagedDirectory(".NET assembly: native disassembly only covers the loader stub."), null);
+  assert.equal(L.damagedDirectory("The evil directory is damaged and was skipped."), null);
+});
+
+test("inside the file: version names in order, known levels, and whether there is anything to show", () => {
+  const rows = L.versionRows([{ key: "Custom", value: "x" }, { key: "ProductName", value: "P" }, { key: "CompanyName", value: "C" }, { key: "FileVersion", value: "" }]);
+  assert.deepEqual(rows.map((r) => [r.key, r.known]), [["CompanyName", "CompanyName"], ["ProductName", "ProductName"], ["Custom", null]]);
+  assert.equal(L.executionLevel("requireAdministrator"), "requireAdministrator");
+  assert.equal(L.executionLevel("root"), null);
+  assert.equal(L.executionLevel(null), null);
+  const empty = { version: [], file_version: null, manifest: null, resources: [], overlay: null, certificate: null, rich: [], embedded: [], go_modules: [], warnings: [] };
+  assert.equal(L.hasParts(empty), false);
+  assert.equal(L.hasParts({ ...empty, overlay: { offset: 1, size: 2 } }), true);
+  assert.equal(L.hasParts({ ...empty, go_modules: [{}] }), true);
+});
+
 test("section kinds by well-known name, with permission-based fallback", () => {
   for (const [n, k] of [[".text", "code"], [".rodata", "rodata"], [".rdata", "rodata"], [".bss", "bss"], [".idata", "imports"], [".reloc", "reloc"], [".rsrc", "resources"], ["__text", "code"], [".rela.dyn", "reloc"], [".debug_info", "debug"]]) assert.equal(L.sectionKind(n), k, n);
   assert.equal(L.sectionKind(".weird"), null);
@@ -84,4 +103,15 @@ test("sizes and hashes", () => {
   assert.equal(L.formatSize(97690, u, "en-US"), "95.4 КБ");
   assert.equal(L.shortHash("c2580b15aaaaaaaaaaaaaaaaaaaa3753e"), "c2580b15…3753e");
   assert.equal(L.shortHash("abcd"), "abcd");
+});
+
+test("a decoded image shows the file's own fingerprint beside the image's", () => {
+  const hashes = { sha256: "a".repeat(64), sha1: "", md5: "", imphash: null };
+  assert.deepEqual(L.decodedFrom({ hashes, source_sha256: "b".repeat(64), source_size: 2816 }), { sha256: "b".repeat(64), size: 2816 });
+  // A plain image is the file itself, and other formats carry nothing.
+  assert.equal(L.decodedFrom({ hashes, source_sha256: "a".repeat(64), source_size: 1024 }), null);
+  assert.equal(L.decodedFrom({ hashes }), null);
+  const inspector = readFileSync(join(root, "src/components/Inspector.tsx"), "utf8");
+  assert.match(inspector, /decodedFrom\(info\)/);
+  assert.match(inspector, /about\.sha256\.file/);
 });

@@ -28,22 +28,28 @@ export function quoteArg(shell: Shell, arg: string): string {
   return bare ? arg : powershellLiteral(arg);
 }
 
-export function claudeCodeCommand(shell: Shell, cliPath: string, mcpArgs: string[]): string {
-  return ["claude", "mcp", "add", "paranoia", ...["--", cliPath, ...mcpArgs].map((a) => quoteArg(shell, a))].join(" ");
+export function claudeCodeCommand(shell: Shell, cliPath: string, mcpArgs: string[], name = "terrako"): string {
+  return ["claude", "mcp", "add", name, ...["--", cliPath, ...mcpArgs].map((a) => quoteArg(shell, a))].join(" ");
 }
+
+/** REA (github.com/morluto/rea, MIT) as published on npm. A release at least a week old, per Strata DEP-2. */
+export const REA_PACKAGE = "rea-agents@7.2.0";
 
 const QUERIES = ["info", "triage", "inventory", "cfg 0x401000", "bytes 0x401000 64", "types"];
 
-export function reaCommands(shell: Shell, cliPath: string, sample: string): string {
-  const env =
-    shell === "powershell"
-      ? [`$env:REA_PARANOIA_COMMAND = ${powershellLiteral(cliPath)}`, `$env:REA_ANALYSIS_PROVIDER = 'paranoia'`]
-      : [`export REA_PARANOIA_COMMAND=${quoteArg(shell, cliPath)}`, `export REA_ANALYSIS_PROVIDER=paranoia`];
+/**
+ * REA is added beside Terrako, not under it: the agent gets both sets of tools. The published REA has no
+ * Terrako provider, so nothing here sets REA_ANALYSIS_PROVIDER.
+ */
+export function reaCommands(shell: Shell, cliPath: string, sample: string, mcpArgs: string[]): string {
+  // Claude Code on Windows cannot start npx as a server without cmd.
+  const npx = shell === "powershell" ? ["cmd", "/c", "npx"] : ["npx"];
   // PowerShell runs a quoted path only after the call operator `&`.
   const call = shell === "powershell" ? "& " : "";
   return [
-    ...env,
-    `rea doctor --provider paranoia`,
+    claudeCodeCommand(shell, cliPath, mcpArgs),
+    claudeCodeCommand(shell, npx[0], [...npx.slice(1), "-y", REA_PACKAGE, "mcp"], "rea"),
+    `npx -y ${quoteArg(shell, REA_PACKAGE)} doctor`,
     ``,
     `# Quick queries (paranoia-query/1)`,
     ...QUERIES.map((q) => `${call}${quoteArg(shell, cliPath)} query ${quoteArg(shell, sample)} ${q}`),

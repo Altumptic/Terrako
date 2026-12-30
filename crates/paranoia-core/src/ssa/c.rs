@@ -163,6 +163,21 @@ fn tok(t: impl Into<String>, k: TokenKind) -> Token {
     Token { t: t.into(), k }
 }
 
+/// Recognises `(x << 56) >>s 56` / `(x << 48) >>s 48` (64-bit) and `(x << 24) >>s 24` /
+/// `(x << 16) >>s 16` (32-bit) as C's `(int8_t)` / `(int16_t)` sign-extension casts.
+fn sign_ext_cast(bits: u32, e: &Expr) -> Option<(&'static str, &Expr)> {
+    let Expr::Bin(">>s", shifted, s2) = e else { return None };
+    let Expr::Bin("<<", inner, s1) = &**shifted else { return None };
+    if s1 != s2 {
+        return None;
+    }
+    match (bits, &**s1) {
+        (64, Expr::Const(56)) | (32, Expr::Const(24)) => Some(("(int8_t)", inner)),
+        (64, Expr::Const(48)) | (32, Expr::Const(16)) => Some(("(int16_t)", inner)),
+        _ => None,
+    }
+}
+
 fn num(v: i64) -> Token {
     let t = if (-9..=9).contains(&v) {
         v.to_string()
@@ -356,8 +371,18 @@ impl Gen<'_> {
                     out.push(tok(self.reg_name(*v), TokenKind::Register));
                 }
             }
-            Expr::Bin("+" | "-" | "*" | "&" | "|" | "^", ..) if self.const_value(e, 0).is_some() => {
+            Expr::Bin("+" | "-" | "*" | "&" | "|" | "^" | "<<" | ">>" | ">>s", ..) if self.const_value(e, 0).is_some() => {
                 out.push(self.num_tok(self.const_value(e, 0).unwrap_or_default(), false));
+            }
+            Expr::Bin(">>s", ..) if sign_ext_cast(self.f.bits, e).is_some() => {
+                let (cast, inner) = sign_ext_cast(self.f.bits, e).expect("checked");
+                out.push(tok(cast, TokenKind::Keyword));
+                let inner = self.named(inner);
+                if self.small_load(inner) {
+                    self.expr(inner, false, out);
+                } else {
+                    self.operand_widened(inner, false, out);
+                }
             }
             Expr::Bin("&&" | "||", ..) => {
                 if !top {
@@ -499,6 +524,19 @@ impl Gen<'_> {
                 out.push(tok(")", TokenKind::Punct));
             }
             Expr::Un(op, a) => {
+                if *op == "(int)" {
+                    if let Expr::Const(c) = **a {
+                        if i32::try_from(c).is_ok() {
+                            out.push(self.num_tok(c, false));
+                            return;
+                        }
+                    }
+                }
+                if matches!(*op, "(int)" | "(unsigned)") && self.small_load(a) {
+                    out.push(tok(*op, TokenKind::Keyword));
+                    self.expr(self.named(a), false, out);
+                    return;
+                }
                 let at = out.len();
                 out.push(tok(*op, TokenKind::Punct));
                 let mut inner = Vec::new();
@@ -585,15 +623,33 @@ impl Gen<'_> {
             }
             // Products and bit operations of constants: written as one literal, because C would evaluate
             // `0xb705 * 0xb705` in `int` and overflow.
-            Expr::Bin(op @ ("*" | "&" | "|" | "^"), a, b) => {
+            Expr::Bin(op @ ("*" | "&" | "|" | "^" | "<<" | ">>" | ">>s"), a, b) => {
                 let (x, y) = (self.const_value(a, depth + 1)?, self.const_value(b, depth + 1)?);
                 let v = match *op {
                     "*" => x.wrapping_mul(y),
                     "&" => x & y,
                     "|" => x | y,
-                    _ => x ^ y,
+                    "^" => x ^ y,
+                    "<<" if self.f.bits == 32 => {
+                        if (0..32).contains(&y) {
+                            ((x as u32) << y) as i64
+                        } else {
+                            0
+                        }
+                    }
+                    ">>" if self.f.bits == 32 => {
+                        if (0..32).contains(&y) {
+                            ((x as u32) >> y) as i64
+                        } else {
+                            0
+                        }
+                    }
+                    ">>s" if self.f.bits == 32 => i64::from(x as i32 >> y.clamp(0, 31)),
+                    "<<" => x.wrapping_shl((y & 63) as u32),
+                    ">>" => ((x as u64).wrapping_shr((y & 63) as u32)) as i64,
+                    _ => x.wrapping_shr((y & 63) as u32),
                 };
-                Some(if self.f.bits == 32 { v as u32 as i64 } else { v })
+                Some(if self.f.bits == 32 && *op != ">>s" { v as u32 as i64 } else { v })
             }
             _ => None,
         }
@@ -711,6 +767,7 @@ impl Gen<'_> {
             Expr::Const(c) => i32::try_from(*c).is_err() || *c == i64::from(i32::MIN),
             Expr::Load(..) => true,
             Expr::Bin("==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||", ..) => false,
+            Expr::Bin(">>s", ..) if sign_ext_cast(self.f.bits, e).is_some() => false,
             Expr::Bin("umulh" | "mulh", ..) => true,
             // (printed as the one literal it comes to)
             Expr::Bin(..) if self.const_value(e, 0).is_some() => {
@@ -771,7 +828,9 @@ impl Gen<'_> {
         if self.wide64() {
             return match e {
                 Expr::Bin("mulh", ..) => false,
+                Expr::Bin(">>s", ..) if sign_ext_cast(self.f.bits, e).is_some() => false,
                 Expr::Bin(op, a, b) => matches!(*op, ">>" | "/u" | "%u" | "umulh") || self.has_big_const(a) || self.has_big_const(b),
+                Expr::Un("(int)", _) => false,
                 Expr::Un(_, a) => self.has_big_const(a),
                 // (a narrow load is cast to `uint64_t` when it is an operand, see `operand`)
                 Expr::Load(..) => true,
@@ -787,7 +846,9 @@ impl Gen<'_> {
         match e {
             Expr::Const(c) => (0x8000_0000..0x1_0000_0000).contains(c),
             Expr::Bin("mulh32", ..) | Expr::Un("__clz32", _) => false,
+            Expr::Bin(">>s", ..) if sign_ext_cast(self.f.bits, e).is_some() => false,
             Expr::Bin(op, a, b) => matches!(*op, ">>" | "/u" | "%u" | "umulh32") || self.has_big_const(a) || self.has_big_const(b),
+            Expr::Un("(int)", _) => false,
             Expr::Un(_, a) => self.has_big_const(a),
             Expr::Load(size, _) => *size == 4,
             // A value written in place is printed as its expression.
@@ -1072,6 +1133,10 @@ impl Gen<'_> {
                             set(&mut fk, (*v, *n), p);
                         }
                     }
+                    // sixteen bytes stored from a register are a vector
+                    if let Kind::Store { size: 16, val: Expr::Use(v, n), .. } = &s.kind {
+                        set(&mut fk, (*v, *n), Fp::V);
+                    }
                     if let Kind::Store { val, .. } = &s.kind {
                         if let Some(p) = float::kind_of(val, &|v, n| fk.get(&(v, n)).copied()) {
                             ops.push((val.clone(), p));
@@ -1108,15 +1173,22 @@ impl Gen<'_> {
                 all.extend(s.kind.uses());
             }
         }
+        // A register used whole is not also used as a scalar (the lifter leaves such a one as text), so every value
+        // of it is a vector.
+        let wide: HashSet<Var> = fk.iter().filter(|(_, p)| **p == Fp::V).map(|(k, _)| k.0).collect();
         for k in all.into_iter().filter(|k| float::is_fp(k.0)) {
-            fk.entry(k).or_insert(Fp::D);
+            if wide.contains(&k.0) {
+                fk.insert(k, Fp::V);
+            } else {
+                fk.entry(k).or_insert(Fp::D);
+            }
         }
         // Stack slots that hold floating-point values.
         let mut fslots: BTreeMap<i64, Fp> = BTreeMap::new();
         fn loads(e: &Expr, out: &mut Vec<(Expr, Fp)>) {
             match e {
                 Expr::Un(op, a) if op.starts_with("f.ld.") => {
-                    out.push(((**a).clone(), if op.ends_with('s') { Fp::S } else { Fp::D }));
+                    out.push(((**a).clone(), suffix(op)));
                     loads(a, out);
                 }
                 Expr::Bin(_, a, b) => {
@@ -1158,7 +1230,7 @@ impl Gen<'_> {
         use super::float::Fp;
         let rest = op.strip_prefix("f.").unwrap_or(op);
         let (name, p) = rest.rsplit_once('.').unwrap_or((rest, "d"));
-        let fp = if p == "s" { Fp::S } else { Fp::D };
+        let fp = suffix(op);
         let paren = |out: &mut Vec<Token>, open: bool| {
             if !top {
                 out.push(tok(if open { "(" } else { ")" }, TokenKind::Punct));
@@ -1173,13 +1245,32 @@ impl Gen<'_> {
         };
         if let (Some(sym), [a, b]) = (infix, args) {
             paren(out, true);
-            self.float_operand(a, out);
+            // a single-precision operation on a `double` (PowerPC keeps a `float` as one) has to say so, or C
+            // computes it in double and rounds only at the end
+            let operand = |e: &Expr, out: &mut Vec<Token>| {
+                if fp == Fp::S && self.fp(e) == Some(Fp::D) {
+                    out.push(tok("(float)", TokenKind::Keyword));
+                }
+                self.float_operand(e, out);
+            };
+            operand(a, out);
             out.push(tok(sym, TokenKind::Punct));
-            self.float_operand(b, out);
+            operand(b, out);
             paren(out, false);
             return true;
         }
         match (name, args) {
+            ("fma", [a, Expr::Bin(_, b, c)]) => {
+                out.push(tok(if fp == Fp::S { "fmaf" } else { "fma" }, TokenKind::Symbol));
+                out.push(tok("(", TokenKind::Punct));
+                for (k, x) in [a, &**b, &**c].into_iter().enumerate() {
+                    if k > 0 {
+                        out.push(tok(", ", TokenKind::Punct));
+                    }
+                    self.expr(x, true, out);
+                }
+                out.push(tok(")", TokenKind::Punct));
+            }
             ("neg", [a]) => {
                 out.push(tok("-", TokenKind::Punct));
                 self.float_operand(a, out);
@@ -1227,7 +1318,16 @@ impl Gen<'_> {
                 out.push(tok("(unsigned)", TokenKind::Keyword));
                 self.float_operand(a, out);
             }
-            ("ld", [a]) if self.constant_of(a, fp).is_some() => {
+            ("l2f" | "ul2f", [a]) => {
+                out.push(tok(format!("({})", fp.c_type()), TokenKind::Keyword));
+                out.push(tok(if name == "l2f" { "(__int64)" } else { "(uint64_t)" }, TokenKind::Keyword));
+                self.float_operand(a, out);
+            }
+            ("f2l" | "f2ul", [a]) => {
+                out.push(tok(if name == "f2l" { "(__int64)" } else { "(uint64_t)" }, TokenKind::Keyword));
+                self.float_operand(a, out);
+            }
+            ("ld", [a]) if fp != Fp::V && self.constant_of(a, fp).is_some() => {
                 out.push(tok(self.constant_of(a, fp).expect("checked"), TokenKind::Number));
             }
             ("ld", [a]) => {
@@ -1239,6 +1339,35 @@ impl Gen<'_> {
                     self.expr(a, true, out);
                     out.push(tok(")", TokenKind::Punct));
                 }
+            }
+            // Lane-wise vector operations, named as `__add_4s`
+            _ if super::float::is_vector(name) => {
+                let at = name.find(|c: char| c.is_ascii_digit()).unwrap_or(name.len());
+                out.push(tok(format!("__{}_{}(", &name[1..at], &name[at..]), TokenKind::Keyword));
+                for (k, a) in args.iter().enumerate() {
+                    if k > 0 {
+                        out.push(tok(", ", TokenKind::Punct));
+                    }
+                    self.expr(a, true, out);
+                }
+                out.push(tok(")", TokenKind::Punct));
+            }
+            // Half precision: a `float` holds the value, the memory and the bits are `_Float16`'s
+            ("ldh", [a]) => {
+                out.push(tok("*(_Float16 *)", TokenKind::Keyword));
+                out.push(tok("(", TokenKind::Punct));
+                self.expr(a, true, out);
+                out.push(tok(")", TokenKind::Punct));
+            }
+            ("half", [a]) => {
+                out.push(tok("(float)", TokenKind::Keyword));
+                out.push(tok("(_Float16)", TokenKind::Keyword));
+                self.float_operand(a, out);
+            }
+            ("toh" | "fromh", [a]) => {
+                out.push(tok(if name == "toh" { "__to_h(" } else { "__from_h(" }, TokenKind::Keyword));
+                self.expr(a, true, out);
+                out.push(tok(")", TokenKind::Punct));
             }
             // The bits of a value, and a value made from bits: a copy of the memory, as C writes it
             ("to", [a]) if self.bits_of(&Expr::Un(op_static(op), Box::new((*a).clone()))).is_some() => {
@@ -1258,6 +1387,10 @@ impl Gen<'_> {
                 self.expr(b, true, out);
                 out.push(tok(")", TokenKind::Punct));
             }
+            // the bits of a constant the code made: the number
+            ("from", [Expr::Const(bits)]) if literal(*bits as u64, fp).is_some() => {
+                out.push(tok(literal(*bits as u64, fp).unwrap_or_default(), TokenKind::Number));
+            }
             ("from" | "to" | "lo" | "hi", [a]) => {
                 out.push(tok(format!("__{name}_{p}"), TokenKind::Keyword));
                 out.push(tok("(", TokenKind::Punct));
@@ -1271,25 +1404,8 @@ impl Gen<'_> {
 
     /// The text of a floating-point constant read from memory the program does not write.
     fn constant_of(&self, addr: &Expr, fp: super::float::Fp) -> Option<String> {
-        use super::float::Fp;
         let Expr::Const(a) = self.resolved(addr) else { return None };
-        let bits = (self.o.constant)(u64::try_from(a).ok()?, fp.bytes())?;
-        Some(match fp {
-            Fp::S => {
-                let v = f32::from_bits(bits as u32);
-                if !v.is_finite() {
-                    return None;
-                }
-                format!("{v:?}f")
-            }
-            Fp::D => {
-                let v = f64::from_bits(bits);
-                if !v.is_finite() {
-                    return None;
-                }
-                format!("{v:?}")
-            }
-        })
+        literal((self.o.constant)(u64::try_from(a).ok()?, fp.bytes())?, fp)
     }
 
     /// `e` with the variables that are printed in its place put back.
@@ -1304,8 +1420,8 @@ impl Gen<'_> {
     /// (`vmov s0, r0`) or is read back into one (`vmov r0, s0`, and the integer `vcvt` takes).
     fn bits_of(&self, e: &Expr) -> Option<Expr> {
         match self.resolved(e) {
-            Expr::Un("f.from.s", z) => Some(*z),
-            Expr::Un("f.to.s", x) => self.bits_of(&x),
+            Expr::Un("f.from.s" | "f.from.d", z) => Some(*z),
+            Expr::Un("f.to.s" | "f.to.d", x) => self.bits_of(&x),
             _ => None,
         }
     }
@@ -1344,6 +1460,39 @@ fn op_static(op: &str) -> &'static str {
 
 /// Negates a condition: flips a top-level comparison, else wraps it in `!(…)`.
 fn negate(c: &[Token]) -> Vec<Token> {
+    // Split merged punctuation tokens such as ") && (" so De Morgan sees top-level " && " / " || ".
+    let mut expanded: Vec<Token> = Vec::with_capacity(c.len());
+    for t in c {
+        if t.k == TokenKind::Punct && (t.t.contains(" && ") || t.t.contains(" || ")) {
+            let mut rest = t.t.as_str();
+            while !rest.is_empty() {
+                let next_and = rest.find(" && ");
+                let next_or = rest.find(" || ");
+                let hit = match (next_and, next_or) {
+                    (Some(a), Some(b)) => Some((a.min(b), if a <= b { " && " } else { " || " })),
+                    (Some(a), None) => Some((a, " && ")),
+                    (None, Some(b)) => Some((b, " || ")),
+                    (None, None) => None,
+                };
+                match hit {
+                    Some((pos, op)) => {
+                        if pos > 0 {
+                            expanded.push(tok(&rest[..pos], TokenKind::Punct));
+                        }
+                        expanded.push(tok(op, TokenKind::Punct));
+                        rest = &rest[pos + op.len()..];
+                    }
+                    None => {
+                        expanded.push(tok(rest, TokenKind::Punct));
+                        break;
+                    }
+                }
+            }
+        } else {
+            expanded.push(t.clone());
+        }
+    }
+    let c = expanded.as_slice();
     // `a && b` becomes `!a || !b`, each part negated in turn. (Parts of the other kind are in parentheses.)
     let mut depth = 0i32;
     let mut cuts = Vec::new();
@@ -1465,6 +1614,18 @@ impl SsaFunction {
             None
         };
         let isa = self.isa;
+        // Registers used whole anywhere: copy buffers and lane work, not arguments of the calls that follow.
+        let wide: HashSet<Var> = self
+            .blocks
+            .iter()
+            .flat_map(|b| &b.stmts)
+            .filter_map(|s| match &s.kind {
+                Kind::Assign { def, expr, .. } if super::float::is_wide(expr) => Some(*def),
+                Kind::Store { size: 16, val: Expr::Use(v, _), .. } => Some(*v),
+                _ => None,
+            })
+            .filter(|v| super::float::is_fp(*v))
+            .collect();
         for b in &mut self.blocks {
             // Argument registers set since the last call. Those that merge several values here were set on the way in.
             let mut set: HashSet<Var> =
@@ -1472,7 +1633,8 @@ impl SsaFunction {
             for s in &mut b.stmts {
                 let fed = o.args.iter().rposition(|a| set.contains(a)).map_or(0, |p| p + 1);
                 match &mut s.kind {
-                    Kind::Assign { def, .. } => {
+                    // (a vector register is mostly a copy buffer, not an argument)
+                    Kind::Assign { def, expr, .. } if !super::float::is_wide(expr) => {
                         set.insert(*def);
                     }
                     Kind::Call { target, args, .. } => {
@@ -1503,7 +1665,7 @@ impl SsaFunction {
                         let kept: Vec<Expr> = super::float::args(isa)
                             .into_iter()
                             .zip(args.split_off(from))
-                            .filter(|(r, _)| set.contains(r))
+                            .filter(|(r, _)| set.contains(r) && !wide.contains(r))
                             .map(|(_, e)| e)
                             .collect();
                         args.truncate(n + usize::from(indirect));
@@ -1955,7 +2117,12 @@ impl SsaFunction {
             g.names.iter().filter(|(k, n)| g.narrow.contains(*n) && !g.inline.contains_key(k)).map(|(k, _)| *k).collect();
         fn unmask(e: &mut Expr, thin: &HashSet<(Var, u32)>) {
             if let Expr::Bin("&", a, m) = e {
-                if **m == Expr::Const(0xffff_ffff) && matches!(**a, Expr::Use(v, n) if thin.contains(&(v, n))) {
+                if **m == Expr::Const(0xffff_ffff) && matches!(&**a, Expr::Use(v, n) if thin.contains(&(*v, *n))) {
+                    *e = (**a).clone();
+                    return;
+                }
+                if **m == Expr::Const(0xffff_ffff) && matches!(&**a, Expr::Load(1..=4, _)) {
+                    unmask(a, thin);
                     *e = (**a).clone();
                     return;
                 }
@@ -2035,6 +2202,23 @@ impl SsaFunction {
             }
         };
 
+        // MSVC /GS stack cookie elision: detect prologue `slot = global ^ rsp` paired with an epilogue
+        // `__security_check_cookie(slot ^ rsp)` (or stripped helper taking `slot ^ rsp`) and omit both.
+        let (cookie_elided, cookie_tail_elided, cookie_rets) = detect_stack_cookies(&unmasked, &g, o, &uses);
+        // If every `return` only returned the dummy value of an elided void cookie-check call, the
+        // function itself is `void`.
+        let mut returns = returns;
+        if !cookie_rets.is_empty() {
+            let any_real_return = unmasked.iter().flat_map(|b| &b.stmts).filter(|s| !s.dead).any(|s| match &s.kind {
+                Kind::Return { val: Some(Expr::Use(v, n)) } => !cookie_rets.contains(&(*v, *n)),
+                Kind::Return { val: Some(_) } => true,
+                _ => false,
+            });
+            if !any_real_return {
+                returns = false;
+            }
+        }
+
         let mut out: Vec<PseudoLine> = Vec::new();
         // Variable types learned from the prototypes of called functions.
         let mut types: HashMap<String, Option<String>> = HashMap::new();
@@ -2046,6 +2230,7 @@ impl SsaFunction {
             let mut pending_push: Vec<usize> = Vec::new();
             let mut skip: HashSet<usize> = HashSet::new();
             let mut push_args: HashMap<usize, Vec<usize>> = HashMap::new();
+            let mut stack_args_64: HashMap<usize, Vec<Expr>> = HashMap::new();
             if stack_args {
                 for (i, s) in b.stmts.iter().enumerate() {
                     if s.push {
@@ -2057,9 +2242,11 @@ impl SsaFunction {
                         push_args.insert(i, args);
                     }
                 }
+            } else if f.isa == Isa::X86 && f.bits == 64 && matches!(o.args.len(), 4 | 6) {
+                collect_64bit_stack_args(b, bi, &g, o, &mut dsu, &cookie_elided, &mut skip, &mut stack_args_64);
             }
             for (i, s) in b.stmts.iter().enumerate() {
-                if s.dead {
+                if s.dead || cookie_elided.contains(&(bi, i)) {
                     continue;
                 }
                 let at = Some(s.address);
@@ -2111,17 +2298,18 @@ impl SsaFunction {
                             }
                         }
                         let mut t = Vec::new();
-                        match g.stack_off(addr) {
-                            Some(off) => g.slot_access(off, *size, true, &mut t),
-                            None => {
-                                match g.fp(val) {
-                                    Some(p) => t.push(tok(format!("*({} *)", p.c_type()), TokenKind::Keyword)),
-                                    None => t.push(tok(format!("*(uint{}_t *)", *size as u32 * 8), TokenKind::Keyword)),
-                                }
-                                t.push(tok("(", TokenKind::Punct));
-                                t.extend(g.e(addr));
-                                t.push(tok(")", TokenKind::Punct));
+                        if let Some(off) = g.stack_off(addr) {
+                            g.slot_access(off, *size, true, &mut t);
+                        } else if let Some(n) = g.const_value(addr, 0).and_then(|a| global_name(o, a, *size)) {
+                            t.push(tok(n, TokenKind::Symbol));
+                        } else {
+                            match g.fp(val) {
+                                Some(p) => t.push(tok(format!("*({} *)", p.c_type()), TokenKind::Keyword)),
+                                None => t.push(tok(format!("*(uint{}_t *)", *size as u32 * 8), TokenKind::Keyword)),
                             }
+                            t.push(tok("(", TokenKind::Punct));
+                            t.extend(g.e(addr));
+                            t.push(tok(")", TokenKind::Punct));
                         }
                         t.push(tok(" = ", TokenKind::Punct));
                         t.extend(g.e(val));
@@ -2183,6 +2371,18 @@ impl SsaFunction {
                                     note_type(&mut types, v, &ty);
                                 }
                                 list.push(a);
+                            }
+                            if let Some(extra) = stack_args_64.get(&i) {
+                                for (k, e) in extra.iter().enumerate() {
+                                    let a = g.e(e);
+                                    let pk = abi.len() + k;
+                                    if let (Some(v), Some(ty)) =
+                                        (lone_var(&a), proto.and_then(|p| p.params.get(pk)).and_then(|q| param_type(q)))
+                                    {
+                                        note_type(&mut types, v, &ty);
+                                    }
+                                    list.push(a);
+                                }
                             }
                         }
                         for (k, a) in list.into_iter().enumerate() {
@@ -2268,37 +2468,41 @@ impl SsaFunction {
                                     }
                                 }
                                 Some(tg) => {
-                                    // A jump out of the function: a tail call, with the arguments set for it.
-                                    let callee = target_name(tg);
-                                    if callee.starts_with('*') {
-                                        out.push(line(
-                                            1,
-                                            at,
-                                            vec![
-                                                tok("goto", TokenKind::Keyword),
-                                                tok(" ", TokenKind::Text),
-                                                tok(callee, TokenKind::Address),
-                                                tok(";", TokenKind::Punct),
-                                            ],
-                                        ));
+                                    if cookie_tail_elided.contains(&(bi, i)) {
+                                        out.push(line(1, at, vec![tok("return", TokenKind::Keyword), tok(";", TokenKind::Punct)]));
                                     } else {
-                                        let mut call = vec![tok(callee, TokenKind::Symbol), tok("(", TokenKind::Punct)];
-                                        for (k, e) in u.iter().enumerate() {
-                                            if k > 0 {
-                                                call.push(tok(", ", TokenKind::Punct));
-                                            }
-                                            call.extend(g.e(e));
-                                        }
-                                        call.push(tok(")", TokenKind::Punct));
-                                        if returns {
-                                            let mut t = vec![tok("return", TokenKind::Keyword), tok(" ", TokenKind::Text)];
-                                            t.extend(call);
-                                            t.push(tok(";", TokenKind::Punct));
-                                            out.push(line(1, at, t));
+                                        // A jump out of the function: a tail call, with the arguments set for it.
+                                        let callee = target_name(tg);
+                                        if callee.starts_with('*') {
+                                            out.push(line(
+                                                1,
+                                                at,
+                                                vec![
+                                                    tok("goto", TokenKind::Keyword),
+                                                    tok(" ", TokenKind::Text),
+                                                    tok(callee, TokenKind::Address),
+                                                    tok(";", TokenKind::Punct),
+                                                ],
+                                            ));
                                         } else {
-                                            call.push(tok(";", TokenKind::Punct));
-                                            out.push(line(1, at, call));
-                                            out.push(line(1, at, vec![tok("return", TokenKind::Keyword), tok(";", TokenKind::Punct)]));
+                                            let mut call = vec![tok(callee, TokenKind::Symbol), tok("(", TokenKind::Punct)];
+                                            for (k, e) in u.iter().enumerate() {
+                                                if k > 0 {
+                                                    call.push(tok(", ", TokenKind::Punct));
+                                                }
+                                                call.extend(g.e(e));
+                                            }
+                                            call.push(tok(")", TokenKind::Punct));
+                                            if returns {
+                                                let mut t = vec![tok("return", TokenKind::Keyword), tok(" ", TokenKind::Text)];
+                                                t.extend(call);
+                                                t.push(tok(";", TokenKind::Punct));
+                                                out.push(line(1, at, t));
+                                            } else {
+                                                call.push(tok(";", TokenKind::Punct));
+                                                out.push(line(1, at, call));
+                                                out.push(line(1, at, vec![tok("return", TokenKind::Keyword), tok(";", TokenKind::Punct)]));
+                                            }
                                         }
                                     }
                                 }
@@ -2364,22 +2568,37 @@ impl SsaFunction {
         // `if` / loop passes below can structure them as ordinary code.
         structure_switch_cases(&mut out);
 
-        // `if` / `else` nest, so structuring runs until nothing changes more.
-        for _ in 0..8 {
-            let before = out.len();
-            structure_ifs(&mut out);
-            structure_else(&mut out);
-            if out.len() == before {
+        // Structured control-flow recovery: run in outer rounds so freed labels, eliminated fallthrough
+        // gotos, inlined exits and loops cascade into clean C without spurious gotos.
+        for _ in 0..4 {
+            let snap = out.len();
+            let gotos_before: usize = out.iter().filter(|l| goto_target(l).is_some()).count();
+            for _ in 0..8 {
+                let before = out.len();
+                let g0: usize = out.iter().filter(|l| goto_target(l).is_some()).count();
+                drop_fallthrough_gotos(&mut out);
+                combine_if_gotos(&mut out);
+                structure_ifs(&mut out);
+                structure_else(&mut out);
+                drop_fallthrough_gotos(&mut out);
+                if out.len() == before && out.iter().filter(|l| goto_target(l).is_some()).count() == g0 {
+                    break;
+                }
+            }
+            structure_do_while(&mut out);
+            structure_rotated_while(&mut out);
+            drop_unused_labels(&mut out);
+            crate::pseudo_types::recover_goto_loops(&mut out);
+            crate::pseudo_types::recover_loops(&mut out);
+            drop_unused_labels(&mut out);
+            inline_exits(&mut out);
+            drop_fallthrough_gotos(&mut out);
+            drop_unused_labels(&mut out);
+            let gotos_after: usize = out.iter().filter(|l| goto_target(l).is_some()).count();
+            if out.len() == snap && gotos_after == gotos_before {
                 break;
             }
         }
-        structure_do_while(&mut out);
-        drop_unused_labels(&mut out);
-        crate::pseudo_types::recover_goto_loops(&mut out);
-        crate::pseudo_types::recover_loops(&mut out);
-        drop_unused_labels(&mut out);
-        inline_exits(&mut out);
-        drop_unused_labels(&mut out);
 
         // Locals numbered in order of appearance.
         let mut renum: HashMap<String, String> = HashMap::new();
@@ -2504,6 +2723,386 @@ fn is_label(l: &PseudoLine) -> bool {
     crate::pseudo_opt::is_label(l)
 }
 
+/// Resolves an expression through `g.inline` and single-block definitions in `defs`,
+/// stopping at expressions that already resolve to a known stack offset (so `rsp_2`
+/// is not expanded past `g.stack_off`'s matching depth).
+fn resolve_expr(e: &Expr, g: &Gen<'_>, defs: &HashMap<(Var, u32), Expr>, depth: u8) -> Expr {
+    if depth > 6 || g.stack_off(e).is_some() {
+        return e.clone();
+    }
+    match e {
+        Expr::Use(v, n) => {
+            if let Some(x) = g.inline.get(&(*v, *n)).or_else(|| defs.get(&(*v, *n))) {
+                resolve_expr(x, g, defs, depth + 1)
+            } else {
+                e.clone()
+            }
+        }
+        Expr::Bin(op, a, b) => Expr::Bin(op, Box::new(resolve_expr(a, g, defs, depth + 1)), Box::new(resolve_expr(b, g, defs, depth + 1))),
+        Expr::Un(op, a) => Expr::Un(op, Box::new(resolve_expr(a, g, defs, depth + 1))),
+        _ => e.clone(),
+    }
+}
+
+/// Matches `global_load ^ stack_frame_ptr` (in either order) and returns `frame_off`.
+fn match_prologue_cookie_xor(e: &Expr, g: &Gen<'_>, defs: &HashMap<(Var, u32), Expr>) -> Option<i64> {
+    let resolved = resolve_expr(e, g, defs, 0);
+    let Expr::Bin("^", a, b) = resolved else { return None };
+    let is_global_load = |x: &Expr| matches!(x, Expr::Load(4 | 8, addr) if g.const_value(addr, 0).is_some());
+    if is_global_load(&a) {
+        g.stack_off(&b)
+    } else if is_global_load(&b) {
+        g.stack_off(&a)
+    } else {
+        None
+    }
+}
+
+/// Matches `load(cookie_off) ^ stack_frame_ptr(frame_off)` (in either order).
+fn match_epilogue_cookie_xor(e: &Expr, g: &Gen<'_>, defs: &HashMap<(Var, u32), Expr>, cookie_off: i64, frame_off: i64) -> bool {
+    let resolved = resolve_expr(e, g, defs, 0);
+    let Expr::Bin("^", a, b) = resolved else { return false };
+    let is_cookie_load = |x: &Expr| matches!(x, Expr::Load(4 | 8, addr) if g.stack_off(addr) == Some(cookie_off));
+    let is_frame = |x: &Expr| g.stack_off(x) == Some(frame_off);
+    (is_cookie_load(&a) && is_frame(&b)) || (is_cookie_load(&b) && is_frame(&a))
+}
+
+fn is_cookie_checker_name(name: &str) -> bool {
+    let stripped = name.trim_start_matches('_');
+    stripped == "security_check_cookie" || stripped == "GSHandlerCheck"
+}
+
+type StmtLoc = (usize, usize);
+type CookieElision = (HashSet<StmtLoc>, HashSet<StmtLoc>, HashSet<(Var, u32)>);
+type CookieCheck = (usize, usize, bool, Option<(Var, u32)>);
+
+/// Detects MSVC `/GS` stack cookie boilerplate (prologue `slot = global ^ rsp` + epilogue
+/// `__security_check_cookie(slot ^ rsp)` or stripped equivalent) so both are elided cleanly.
+fn detect_stack_cookies(blocks: &[Block], g: &Gen<'_>, o: &COptions<'_>, uses: &HashMap<(Var, u32), usize>) -> CookieElision {
+    let mut elided: HashSet<(usize, usize)> = HashSet::new();
+    let mut tail_elided: HashSet<(usize, usize)> = HashSet::new();
+    let mut cookie_rets: HashSet<(Var, u32)> = HashSet::new();
+    if blocks.is_empty() {
+        return (elided, tail_elided, cookie_rets);
+    }
+    let defs: HashMap<(Var, u32), Expr> = blocks
+        .iter()
+        .flat_map(|b| &b.stmts)
+        .filter(|s| !s.dead)
+        .filter_map(|s| match &s.kind {
+            Kind::Assign { def, ver, expr, .. } => Some(((*def, *ver), expr.clone())),
+            _ => None,
+        })
+        .collect();
+
+    // 1. Find prologue cookie store in block 0.
+    let mut prologue: Option<(usize, i64, i64)> = None;
+    for (si, s) in blocks[0].stmts.iter().enumerate() {
+        if s.dead {
+            continue;
+        }
+        if let Kind::Store { size: 4 | 8, addr, val } = &s.kind {
+            if let (Some(cookie_off), Some(frame_off)) = (g.stack_off(addr), match_prologue_cookie_xor(val, g, &defs)) {
+                prologue = Some((si, cookie_off, frame_off));
+                break;
+            }
+        }
+    }
+
+    // 2. Find epilogue check calls or tail-calls.
+    let mut checks: Vec<CookieCheck> = Vec::new();
+    for (bi, b) in blocks.iter().enumerate() {
+        for (si, s) in b.stmts.iter().enumerate() {
+            if s.dead {
+                continue;
+            }
+            match &s.kind {
+                Kind::Call { target, args, ret, .. } => {
+                    let indirect = target.starts_with('[');
+                    let callee_name = if indirect {
+                        match args.first() {
+                            Some(Expr::Load(size, a)) => match &**a {
+                                Expr::Const(addr) => global_name(o, *addr, *size),
+                                _ => None,
+                            },
+                            _ => None,
+                        }
+                    } else {
+                        u64::from_str_radix(target.trim_start_matches("sub_"), 16).ok().and_then(|a| (o.names)(a))
+                    };
+                    let by_name = callee_name.as_deref().is_some_and(is_cookie_checker_name);
+                    let abi = &args[usize::from(indirect)..];
+                    let by_shape = prologue.is_some_and(|(_, cookie_off, frame_off)| {
+                        !abi.is_empty() && match_epilogue_cookie_xor(&abi[0], g, &defs, cookie_off, frame_off)
+                    });
+                    if by_name || by_shape {
+                        checks.push((bi, si, false, *ret));
+                    }
+                }
+                Kind::Branch { cond: None, target: Some(tg), uses: u } => {
+                    let by_name = (o.names)(*tg).as_deref().is_some_and(is_cookie_checker_name);
+                    let by_shape = prologue.is_some_and(|(_, cookie_off, frame_off)| {
+                        !u.is_empty() && match_epilogue_cookie_xor(&u[0], g, &defs, cookie_off, frame_off)
+                    });
+                    if by_name || by_shape {
+                        checks.push((bi, si, true, None));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if checks.is_empty() {
+        return (elided, tail_elided, cookie_rets);
+    }
+    if let Some((pro_si, _, _)) = prologue {
+        elided.insert((0, pro_si));
+    }
+    for (bi, si, is_tail, ret) in checks {
+        if is_tail {
+            tail_elided.insert((bi, si));
+        } else {
+            elided.insert((bi, si));
+            if let Some(r) = ret {
+                cookie_rets.insert(r);
+            }
+        }
+    }
+    // 3. Also elide single-use assignments whose sole consumer is an elided cookie statement.
+    let mut changed = true;
+    while changed {
+        changed = false;
+        let mut elided_uses: HashSet<(Var, u32)> = HashSet::new();
+        for &(bi, si) in elided.iter().chain(tail_elided.iter()) {
+            for u in blocks[bi].stmts[si].kind.uses() {
+                elided_uses.insert(u);
+            }
+        }
+        for (bi, b) in blocks.iter().enumerate() {
+            for (si, s) in b.stmts.iter().enumerate() {
+                if s.dead || elided.contains(&(bi, si)) {
+                    continue;
+                }
+                if let Kind::Assign { def, ver, .. } = &s.kind {
+                    if elided_uses.contains(&(*def, *ver)) && uses.get(&(*def, *ver)) == Some(&1) {
+                        elided.insert((bi, si));
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    (elided, tail_elided, cookie_rets)
+}
+
+/// Checks whether an expression takes the address `&slot(target_off)` (i.e. uses that stack
+/// offset as a pointer value rather than loading from it).
+fn expr_takes_stack_addr(e: &Expr, g: &Gen<'_>, target_off: i64) -> bool {
+    if g.stack_off(e) == Some(target_off) {
+        return true;
+    }
+    match e {
+        Expr::Load(_, _) => false,
+        Expr::Bin(_, a, b) => expr_takes_stack_addr(a, g, target_off) || expr_takes_stack_addr(b, g, target_off),
+        Expr::Un(_, a) => expr_takes_stack_addr(a, g, target_off),
+        Expr::Select(s) => [&s.a, &s.b, &s.then, &s.otherwise].into_iter().any(|x| expr_takes_stack_addr(x, g, target_off)),
+        Expr::Use(v, n) => g.inline.get(&(*v, *n)).is_some_and(|x| expr_takes_stack_addr(x, g, target_off)),
+        Expr::Const(_) | Expr::Opaque(_) => false,
+    }
+}
+
+fn expr_has_load(e: &Expr, g: &Gen<'_>) -> bool {
+    match e {
+        Expr::Load(..) => true,
+        Expr::Bin(_, a, b) => expr_has_load(a, g) || expr_has_load(b, g),
+        Expr::Un(op, _) if op.starts_with("__read") => true,
+        Expr::Un(_, a) => expr_has_load(a, g),
+        Expr::Use(v, n) => g.inline.get(&(*v, *n)).is_some_and(|x| expr_has_load(x, g)),
+        Expr::Select(s) => [&s.a, &s.b, &s.then, &s.otherwise].into_iter().any(|x| expr_has_load(x, g)),
+        Expr::Const(_) | Expr::Opaque(_) => false,
+    }
+}
+
+/// Collects 64-bit stack arguments (Win64 `[rsp+0x20]`, `+0x28`, `+0x30`, …; SysV `[rsp+0]`,
+/// `+0x08`, …) written before each call in `b`, attaches them to `stack_args_64`, and marks
+/// safely moved stores in `skip`.
+#[allow(clippy::too_many_arguments)]
+fn collect_64bit_stack_args(
+    b: &Block,
+    bi: usize,
+    g: &Gen<'_>,
+    o: &COptions<'_>,
+    dsu: &mut Dsu,
+    cookie_elided: &HashSet<(usize, usize)>,
+    skip: &mut HashSet<usize>,
+    stack_args_64: &mut HashMap<usize, Vec<Expr>>,
+) {
+    let base_delta: i64 = if o.args.len() == 4 { 0x20 } else { 0x00 };
+    // Track RSP offset before every statement in this block.
+    let mut cur_rsp: Option<i64> = b.phis.iter().find(|p| p.var == RSP).and_then(|p| g.rsp.get(&p.ver).copied()).or_else(|| {
+        // Find the first RSP version used in this block before any RSP assignment.
+        for s in &b.stmts {
+            for (v, n) in s.kind.uses() {
+                if v == RSP {
+                    if let Some(&off) = g.rsp.get(&n) {
+                        return Some(off);
+                    }
+                }
+            }
+            if matches!(s.kind, Kind::Assign { def: RSP, .. }) {
+                break;
+            }
+        }
+        (bi == 0).then_some(0)
+    });
+    let mut rsp_before: Vec<Option<i64>> = Vec::with_capacity(b.stmts.len());
+    for s in &b.stmts {
+        rsp_before.push(cur_rsp);
+        if let Kind::Assign { def: RSP, ver, .. } = &s.kind {
+            cur_rsp = g.rsp.get(ver).copied();
+        }
+    }
+
+    let mut prev_call = 0usize;
+    for (ci, s) in b.stmts.iter().enumerate() {
+        if s.dead || cookie_elided.contains(&(bi, ci)) {
+            continue;
+        }
+        let Kind::Call { target, args, .. } = &s.kind else { continue };
+        let Some(rsp_at_call) = rsp_before[ci] else {
+            prev_call = ci + 1;
+            continue;
+        };
+        let indirect = target.starts_with('[');
+        let slot_name = match args.first() {
+            Some(Expr::Load(size, a)) if indirect => match &**a {
+                Expr::Const(addr) => global_name(o, *addr, *size),
+                _ => None,
+            },
+            _ => None,
+        };
+        let callee = if slot_name.is_some() || indirect {
+            None
+        } else {
+            u64::from_str_radix(target.trim_start_matches("sub_"), 16).ok().and_then(|a| (o.names)(a)).or_else(|| Some(target.clone()))
+        };
+        let proto = slot_name.as_deref().or(callee.as_deref()).and_then(crate::protos::lookup);
+        let variadic = proto.is_some_and(|p| p.params.contains(&"..."));
+        let fixed_stack = proto.filter(|_| !variadic).map(|p| p.params.len().saturating_sub(o.args.len()));
+        if fixed_stack == Some(0) {
+            prev_call = ci + 1;
+            continue;
+        }
+        let max_slots = fixed_stack.unwrap_or(8).min(12);
+        let base_off = rsp_at_call + base_delta;
+
+        // Scan backwards from `ci` to `prev_call` for stores to `base_off + 8 * k`.
+        let mut slot_stores: BTreeMap<usize, usize> = BTreeMap::new();
+        for si in (prev_call..ci).rev() {
+            let st = &b.stmts[si];
+            if st.dead || cookie_elided.contains(&(bi, si)) || skip.contains(&si) {
+                continue;
+            }
+            if let Kind::Store { addr, .. } = &st.kind {
+                if let Some(off) = g.stack_off(addr) {
+                    if off >= base_off && (off - base_off) % 8 == 0 {
+                        let k = ((off - base_off) / 8) as usize;
+                        if k < max_slots {
+                            slot_stores.entry(k).or_insert(si);
+                        }
+                    }
+                }
+            }
+        }
+        // Reject any slot whose address is taken between the store and the call (e.g. local buffer passed by pointer).
+        slot_stores.retain(|&k, si| {
+            let off = base_off + 8 * k as i64;
+            let addr_taken = b.stmts[*si + 1..=ci].iter().filter(|t| !t.dead).any(|t| {
+                let mut taken = false;
+                let mut kind = t.kind.clone();
+                kind.exprs_mut(&mut |e| taken |= expr_takes_stack_addr(e, g, off));
+                taken
+            });
+            !addr_taken
+        });
+
+        let count = if let Some(w) = fixed_stack {
+            if slot_stores.is_empty() {
+                0
+            } else {
+                w.min(max_slots)
+            }
+        } else {
+            let mut n = 0;
+            while slot_stores.contains_key(&n) {
+                n += 1;
+            }
+            n
+        };
+
+        if count > 0 {
+            let store_indices: HashSet<usize> = (0..count).filter_map(|k| slot_stores.get(&k).copied()).collect();
+            let mut collected: Vec<Expr> = Vec::with_capacity(count);
+            for k in 0..count {
+                if let Some(&si) = slot_stores.get(&k) {
+                    if let Kind::Store { size, addr, val } = &b.stmts[si].kind {
+                        // Verify `val` is not clobbered between `si` and `ci` before skipping the store.
+                        let mut inputs = Vec::new();
+                        val.uses(&mut inputs);
+                        let mut at = 0;
+                        while at < inputs.len() && inputs.len() < 64 {
+                            if let Some(x) = g.inline.get(&inputs[at]) {
+                                x.uses(&mut inputs);
+                            }
+                            at += 1;
+                        }
+                        let classes: Vec<(Var, u32)> = inputs.iter().map(|u| dsu.find(*u)).collect();
+                        let var_clobbered = b.stmts[si + 1..ci].iter().filter(|t| !t.dead).any(|t| {
+                            let mut hit = false;
+                            let mut kk = t.kind.clone();
+                            kk.defs_mut(&mut |v, n| hit |= classes.contains(&dsu.find((*v, *n))));
+                            hit
+                        });
+                        let mem_clobbered = expr_has_load(val, g)
+                            && b.stmts[si + 1..ci].iter().enumerate().any(|(off_i, t)| {
+                                let idx = si + 1 + off_i;
+                                !t.dead
+                                    && !store_indices.contains(&idx)
+                                    && matches!(t.kind, Kind::Store { .. } | Kind::Call { .. } | Kind::Other { .. })
+                            });
+                        if !var_clobbered && !mem_clobbered {
+                            skip.insert(si);
+                            collected.push(val.clone());
+                        } else {
+                            collected.push(Expr::Load(*size, Box::new(addr.clone())));
+                        }
+                    }
+                } else {
+                    // Fixed prototype expects this slot, written in an earlier block: refer to its stack slot.
+                    let off = base_off + 8 * k as i64;
+                    let slot_expr = if let Some((&ver, _)) = g.rsp.iter().find(|(_, &r)| r == rsp_at_call) {
+                        let delta = off - rsp_at_call;
+                        let addr = if delta == 0 {
+                            Expr::Use(RSP, ver)
+                        } else if delta > 0 {
+                            Expr::Bin("+", Box::new(Expr::Use(RSP, ver)), Box::new(Expr::Const(delta)))
+                        } else {
+                            Expr::Bin("-", Box::new(Expr::Use(RSP, ver)), Box::new(Expr::Const(-delta)))
+                        };
+                        Expr::Load(8, Box::new(addr))
+                    } else {
+                        Expr::Opaque(Gen::slot(off))
+                    };
+                    collected.push(slot_expr);
+                }
+            }
+            stack_args_64.insert(ci, collected);
+        }
+        prev_call = ci + 1;
+    }
+}
+
 /// How many `goto`s name each label. The structuring passes ask "does anything outside this range
 /// jump to these labels"; counting once per pass and subtracting the range's own jumps keeps that
 /// linear in the range instead of rescanning the whole function for every candidate.
@@ -2565,7 +3164,9 @@ fn structure_ifs(lines: &mut Vec<PseudoLine>) {
                 continue;
             }
             let d = lines[i].indent;
-            // The label at depth d-1 that follows, with only deeper-or-equal lines in between.
+            // The label at depth d-1 that follows, with only deeper-or-equal lines in between; OR
+            // the label immediately after enclosing `if` / `else` closing `}` braces (falling out of
+            // those blocks lands on `target` identically).
             let mut j = i + 1;
             let mut ok = false;
             while j < lines.len() {
@@ -2575,6 +3176,9 @@ fn structure_ifs(lines: &mut Vec<PseudoLine>) {
                     break;
                 }
                 if x < d && !(label != 0 && x + 1 == d) {
+                    if is_close(&lines[j]) && falls_through_to_label(lines, j, &lines[i].tokens) {
+                        ok = true;
+                    }
                     break;
                 }
                 j += 1;
@@ -2630,6 +3234,200 @@ fn plain_goto(l: &PseudoLine) -> Option<&str> {
 /// A line that is only `}`.
 fn is_close(l: &PseudoLine) -> bool {
     l.tokens.len() == 1 && l.tokens[0].t == "}"
+}
+
+/// Whether the closing `}` at `close_idx` closes an `if` or `else` block (NOT a loop or `switch`).
+fn closes_if_or_else(lines: &[PseudoLine], close_idx: usize) -> bool {
+    if !is_close(&lines[close_idx]) {
+        return false;
+    }
+    let d = lines[close_idx].indent;
+    let Some(open) = (0..close_idx).rev().find(|&k| lines[k].indent <= d && !is_label(&lines[k])) else {
+        return false;
+    };
+    if lines[open].indent != d {
+        return false;
+    }
+    let starts_if = lines[open].tokens.first().is_some_and(|t| t.k == TokenKind::Keyword && t.t == "if");
+    let is_else = lines[open].tokens.iter().any(|t| t.k == TokenKind::Keyword && t.t == "else");
+    (starts_if || is_else) && lines[open].tokens.last().is_some_and(|t| t.t.ends_with('{'))
+}
+
+/// Whether falling through from `start` (stepping past closing `}` of enclosing `if`/`else`
+/// blocks and adjacent labels) immediately reaches the label named by `goto_tokens`.
+fn falls_through_to_label(lines: &[PseudoLine], start: usize, goto_tokens: &[Token]) -> bool {
+    let g = goto_tokens.iter().position(|t| t.k == TokenKind::Keyword && t.t == "goto");
+    let Some(target) = g.and_then(|k| goto_tokens[k + 1..].iter().find(|t| t.k == TokenKind::Symbol).map(|t| t.t.as_str())) else {
+        return false;
+    };
+    let mut k = start;
+    while k < lines.len() {
+        if is_label(&lines[k]) {
+            if lines[k].tokens[0].t == target {
+                return true;
+            }
+            k += 1;
+            continue;
+        }
+        if closes_if_or_else(lines, k) {
+            k += 1;
+            continue;
+        }
+        break;
+    }
+    false
+}
+
+/// Removes `goto L;` statements that sit right before closing `}` of `if`/`else` blocks when `L:`
+/// immediately follows those closing braces (pure fallthrough).
+fn drop_fallthrough_gotos(lines: &mut Vec<PseudoLine>) {
+    let mut i = 0;
+    while i + 1 < lines.len() {
+        if plain_goto(&lines[i]).is_some() && falls_through_to_label(lines, i + 1, &lines[i].tokens) {
+            lines.remove(i);
+            continue;
+        }
+        i += 1;
+    }
+}
+
+/// Extracts condition tokens from `if (C) goto L;` or `if (C) {`.
+fn extract_if_cond(l: &PseudoLine, end_kw: Option<&str>) -> Option<Vec<Token>> {
+    if !l.tokens.first().is_some_and(|t| t.k == TokenKind::Keyword && t.t == "if") {
+        return None;
+    }
+    let end = match end_kw {
+        Some(kw) => l.tokens.iter().position(|t| t.k == TokenKind::Keyword && t.t == kw)?,
+        None => l.tokens.len(),
+    };
+    let mut cond: Vec<Token> = l.tokens[1..end].to_vec();
+    if let Some(f) = cond.first_mut() {
+        f.t = f.t.strip_prefix(" (")?.to_string();
+    } else {
+        return None;
+    }
+    let tail_ok = if end_kw.is_some() {
+        cond.last_mut().is_some_and(|last| {
+            if last.t.ends_with(") ") {
+                last.t.truncate(last.t.len() - 2);
+                true
+            } else {
+                false
+            }
+        })
+    } else {
+        cond.last_mut().is_some_and(|last| {
+            if last.t.ends_with(") {") {
+                last.t.truncate(last.t.len() - 3);
+                true
+            } else {
+                false
+            }
+        })
+    };
+    if !tail_ok {
+        return None;
+    }
+    cond.retain(|t| !t.t.is_empty());
+    (!cond.is_empty()).then_some(cond)
+}
+
+fn has_top_level_op(cond: &[Token], op: &str) -> bool {
+    let mut depth = 0i32;
+    for t in cond {
+        if t.k == TokenKind::Punct {
+            if depth == 0 && t.t.contains(op) {
+                return true;
+            }
+            depth += t.t.matches('(').count() as i32 - t.t.matches(')').count() as i32;
+        }
+    }
+    false
+}
+
+/// Combines adjacent `if (A) goto L; if (B) goto L;` → `if (A || B) goto L;` and single-statement
+/// nested `if (A) { if (B) goto L; }` → `if (A && B) goto L;`.
+fn combine_if_gotos(lines: &mut Vec<PseudoLine>) {
+    let mut i = 0;
+    while i + 1 < lines.len() {
+        // Pattern 1: `if (A) goto L; if (B) goto L;`
+        if lines[i].indent == lines[i + 1].indent {
+            if let (Some(t1), Some(t2)) = (goto_target(&lines[i]), goto_target(&lines[i + 1])) {
+                if t1 == t2 {
+                    if let (Some(c1), Some(c2)) = (extract_if_cond(&lines[i], Some("goto")), extract_if_cond(&lines[i + 1], Some("goto"))) {
+                        let target = t1.to_string();
+                        let mut toks = vec![tok("if", TokenKind::Keyword), tok(" (", TokenKind::Punct)];
+                        let w1 = has_top_level_op(&c1, "&&") || has_top_level_op(&c1, "?");
+                        let w2 = has_top_level_op(&c2, "&&") || has_top_level_op(&c2, "?");
+                        if w1 {
+                            toks.push(tok("(", TokenKind::Punct));
+                        }
+                        toks.extend(c1);
+                        if w1 {
+                            toks.push(tok(")", TokenKind::Punct));
+                        }
+                        toks.push(tok(" || ", TokenKind::Punct));
+                        if w2 {
+                            toks.push(tok("(", TokenKind::Punct));
+                        }
+                        toks.extend(c2);
+                        if w2 {
+                            toks.push(tok(")", TokenKind::Punct));
+                        }
+                        toks.push(tok(") ", TokenKind::Punct));
+                        toks.push(tok("goto", TokenKind::Keyword));
+                        toks.push(tok(" ", TokenKind::Text));
+                        toks.push(tok(target, TokenKind::Symbol));
+                        toks.push(tok(";", TokenKind::Punct));
+                        lines[i] = line(lines[i].indent, lines[i].address, toks);
+                        lines.remove(i + 1);
+                        continue;
+                    }
+                }
+            }
+        }
+        // Pattern 2: `if (A) { if (B) goto L; }` (no `else`) → `if (A && B) goto L;`
+        if i + 2 < lines.len()
+            && lines[i + 1].indent == lines[i].indent + 1
+            && lines[i + 2].indent == lines[i].indent
+            && is_close(&lines[i + 2])
+            && !lines[i].tokens.iter().any(|t| t.t == "else")
+        {
+            if let (Some(c1), Some(c2), Some(target)) = (
+                extract_if_cond(&lines[i], None),
+                extract_if_cond(&lines[i + 1], Some("goto")),
+                goto_target(&lines[i + 1]).map(str::to_string),
+            ) {
+                let mut toks = vec![tok("if", TokenKind::Keyword), tok(" (", TokenKind::Punct)];
+                let w1 = has_top_level_op(&c1, "||") || has_top_level_op(&c1, "?");
+                let w2 = has_top_level_op(&c2, "||") || has_top_level_op(&c2, "?");
+                if w1 {
+                    toks.push(tok("(", TokenKind::Punct));
+                }
+                toks.extend(c1);
+                if w1 {
+                    toks.push(tok(")", TokenKind::Punct));
+                }
+                toks.push(tok(" && ", TokenKind::Punct));
+                if w2 {
+                    toks.push(tok("(", TokenKind::Punct));
+                }
+                toks.extend(c2);
+                if w2 {
+                    toks.push(tok(")", TokenKind::Punct));
+                }
+                toks.push(tok(") ", TokenKind::Punct));
+                toks.push(tok("goto", TokenKind::Keyword));
+                toks.push(tok(" ", TokenKind::Text));
+                toks.push(tok(target, TokenKind::Symbol));
+                toks.push(tok(";", TokenKind::Punct));
+                lines[i] = line(lines[i].indent, lines[i].address, toks);
+                lines.drain(i + 1..=i + 2);
+                continue;
+            }
+        }
+        i += 1;
+    }
 }
 
 /// `if (C) { A…; goto E; } L: B…; E:` with nothing else jumping into `B` → `if (C) { A… } else { B… }`.
@@ -2696,8 +3494,45 @@ fn structure_else(lines: &mut Vec<PseudoLine>) {
     }
 }
 
-/// `L: S…; if (C) goto L;` with no other jump into `S` → `do { S… } while (C);`.
-fn structure_do_while(lines: &mut [PseudoLine]) {
+/// Rewrites `goto cont;` → `continue;` and `goto exit;` → `break;` inside a loop body, skipping
+/// any nested loop or `switch` so `break`/`continue` always binds to the outer loop.
+fn rewrite_loop_jumps(body: &mut [PseudoLine], cont: Option<&str>, exit: Option<&str>) {
+    let mut skip_until_indent: Option<u8> = None;
+    for l in body.iter_mut() {
+        if let Some(d) = skip_until_indent {
+            if l.indent <= d && (is_close(l) || l.tokens.first().is_some_and(|t| t.t == "} ")) {
+                skip_until_indent = None;
+            }
+            continue;
+        }
+        if l.tokens.first().is_some_and(|t| t.k == TokenKind::Keyword && matches!(t.t.as_str(), "while" | "do" | "for" | "switch"))
+            && l.tokens.last().is_some_and(|t| t.t.ends_with('{'))
+        {
+            skip_until_indent = Some(l.indent);
+            continue;
+        }
+        let Some(target) = goto_target(l).map(str::to_string) else { continue };
+        let kw = if cont.is_some_and(|c| c == target) {
+            Some("continue")
+        } else if exit.is_some_and(|e| e == target) {
+            Some("break")
+        } else {
+            None
+        };
+        if let Some(kw) = kw {
+            if let Some(g) = l.tokens.iter().position(|x| x.k == TokenKind::Keyword && x.t == "goto") {
+                l.tokens.truncate(g);
+                l.tokens.push(tok(kw, TokenKind::Keyword));
+                l.tokens.push(tok(";", TokenKind::Punct));
+            }
+        }
+    }
+}
+
+/// `L: S…; if (C) goto L;` with no outside jump into `S` → `do { S… } while (C);` (or, when `S`
+/// also contains earlier `goto L;` back-edges, `while (1) { S…; if (!C) break; }` with `continue;`
+/// and `break;`).
+fn structure_do_while(lines: &mut Vec<PseudoLine>) {
     let mut changed = true;
     let mut guard = 0;
     while changed && guard < 10_000 {
@@ -2735,37 +3570,116 @@ fn structure_do_while(lines: &mut [PseudoLine]) {
                 }
             }
             let Some(b) = back else { continue };
-            // Only the back edge may target the head, and nothing outside may jump into the body.
-            let others = totals.get(&head).copied().unwrap_or(0) > 1;
+            // Nothing outside `h..=b` may jump to the head or into the body.
+            let head_from_outside = jumped_to_from_outside(&totals, &lines[h..=b], &[head.as_str()]);
             let inner: Vec<String> = lines[h + 1..b].iter().filter(|x| is_label(x)).map(|x| x.tokens[0].t.clone()).collect();
             let into = jumped_to_from_outside(&totals, &lines[h..=b], &inner);
-            if others || into {
+            if head_from_outside || into {
                 continue;
             }
-            let k = lines[b].tokens.iter().position(|t| t.k == TokenKind::Keyword && t.t == "goto").unwrap();
-            let mut cond: Vec<Token> = lines[b].tokens[1..k].to_vec();
-            if let Some(f) = cond.first_mut() {
-                f.t = f.t.trim_start_matches(" (").to_string();
-            }
-            if let Some(last) = cond.last_mut() {
-                if last.t.ends_with(") ") {
-                    last.t.truncate(last.t.len() - 2);
-                }
-            }
-            cond.retain(|t| !t.t.is_empty());
-            let mut tail = vec![tok("} ", TokenKind::Punct), tok("while", TokenKind::Keyword), tok(" (", TokenKind::Punct)];
-            tail.extend(cond);
-            tail.push(tok(");", TokenKind::Punct));
+            let Some(cond) = extract_if_cond(&lines[b], Some("goto")) else { continue };
+            let exit = lines.get(b + 1).filter(|l| is_label(l) && l.indent + 1 == d).map(|l| l.tokens[0].t.clone());
+            let total_to_head = totals.get(&head).copied().unwrap_or(0);
             let addr = lines[b].address;
-            lines[b] = line(d, addr, tail);
-            for x in &mut lines[h + 1..b] {
-                x.indent += 1;
-            }
             let at = lines[h].address;
-            lines[h] = line(d, at, vec![tok("do", TokenKind::Keyword), tok(" {", TokenKind::Punct)]);
+            if total_to_head == 1 {
+                let mut tail = vec![tok("} ", TokenKind::Punct), tok("while", TokenKind::Keyword), tok(" (", TokenKind::Punct)];
+                tail.extend(cond);
+                tail.push(tok(");", TokenKind::Punct));
+                lines[b] = line(d, addr, tail);
+                rewrite_loop_jumps(&mut lines[h + 1..b], None, exit.as_deref());
+                for x in &mut lines[h + 1..b] {
+                    x.indent += 1;
+                }
+                lines[h] = line(d, at, vec![tok("do", TokenKind::Keyword), tok(" {", TokenKind::Punct)]);
+            } else {
+                // Multiple internal jumps to `head`: `while (1) { ...; if (!C) break; }` preserves
+                // exact semantics when internal `goto head;` becomes `continue;`.
+                let mut brk = vec![tok("if", TokenKind::Keyword), tok(" (", TokenKind::Punct)];
+                brk.extend(negate(&cond));
+                brk.push(tok(") ", TokenKind::Punct));
+                brk.push(tok("break", TokenKind::Keyword));
+                brk.push(tok(";", TokenKind::Punct));
+                lines[b] = line(d + 1, addr, brk);
+                rewrite_loop_jumps(&mut lines[h + 1..b], Some(&head), exit.as_deref());
+                for x in &mut lines[h + 1..b] {
+                    x.indent += 1;
+                }
+                lines[h] = line(
+                    d,
+                    at,
+                    vec![
+                        tok("while", TokenKind::Keyword),
+                        tok(" (", TokenKind::Punct),
+                        tok("1", TokenKind::Number),
+                        tok(") {", TokenKind::Punct),
+                    ],
+                );
+                lines.insert(b + 1, line(d, None, vec![tok("}", TokenKind::Punct)]));
+            }
             changed = true;
             break;
         }
+    }
+}
+
+/// MSVC rotated loop: `goto L_cond; L_body: S…; L_cond: if (C) goto L_body;` → `while (C) { S… }`
+/// (with internal `goto L_cond;` becoming `continue;` and `goto L_exit;` becoming `break;`).
+fn structure_rotated_while(lines: &mut Vec<PseudoLine>) {
+    let mut guard = 0;
+    'again: while guard < 2_000 {
+        guard += 1;
+        let totals = goto_counts(lines);
+        for g in 0..lines.len().saturating_sub(3) {
+            let Some(l_cond) = plain_goto(&lines[g]).map(str::to_string) else { continue };
+            let d = lines[g].indent;
+            if !is_label(&lines[g + 1]) || lines[g + 1].indent + 1 != d {
+                continue;
+            }
+            let l_body = lines[g + 1].tokens[0].t.clone();
+            if totals.get(&l_body).copied().unwrap_or(0) != 1 {
+                continue;
+            }
+            // Find `L_cond:` at depth d-1 with no lower-indent lines in between.
+            let mut c_lbl = None;
+            for (j, l) in lines.iter().enumerate().skip(g + 2) {
+                if is_label(l) && l.indent + 1 == d && l.tokens[0].t == l_cond {
+                    c_lbl = Some(j);
+                    break;
+                }
+                if l.indent < d && !(is_label(l) && l.indent + 1 == d) {
+                    break;
+                }
+            }
+            let Some(c_lbl) = c_lbl else { continue };
+            let test_idx = c_lbl + 1;
+            if test_idx >= lines.len() || lines[test_idx].indent != d || goto_target(&lines[test_idx]) != Some(l_body.as_str()) {
+                continue;
+            }
+            let Some(cond) = extract_if_cond(&lines[test_idx], Some("goto")) else { continue };
+            // Nothing outside `g..=test_idx` may jump to `L_cond` or any label inside the body.
+            let mut check_labels: Vec<String> = lines[g + 2..c_lbl].iter().filter(|x| is_label(x)).map(|x| x.tokens[0].t.clone()).collect();
+            check_labels.push(l_cond.clone());
+            if jumped_to_from_outside(&totals, &lines[g..=test_idx], &check_labels) {
+                continue;
+            }
+            let exit = lines.get(test_idx + 1).filter(|l| is_label(l) && l.indent + 1 == d).map(|l| l.tokens[0].t.clone());
+            let mut head = vec![tok("while", TokenKind::Keyword), tok(" (", TokenKind::Punct)];
+            head.extend(cond);
+            head.push(tok(") {", TokenKind::Punct));
+            let addr = lines[test_idx].address.or(lines[g].address);
+            rewrite_loop_jumps(&mut lines[g + 2..c_lbl], Some(&l_cond), exit.as_deref());
+            for x in &mut lines[g + 2..c_lbl] {
+                x.indent += 1;
+            }
+            lines[g] = line(d, addr, head);
+            // Replace `L_cond:` and `if (C) goto L_body;` with `}`, and remove `L_body:`.
+            lines[c_lbl] = line(d, None, vec![tok("}", TokenKind::Punct)]);
+            lines.remove(test_idx);
+            lines.remove(g + 1);
+            continue 'again;
+        }
+        return;
     }
 }
 
@@ -2924,13 +3838,29 @@ const MAX_COPIED_RETURN: usize = 12;
 /// ```
 fn inline_exits(lines: &mut Vec<PseudoLine>) {
     let starts = |l: &PseudoLine, word: &str| l.tokens.first().is_some_and(|t| t.k == TokenKind::Keyword && t.t == word);
-    // `return` in place of a jump to one.
+    // `return` in place of a jump to one, plus tiny 2-line `var = expr; return var;` shared exits.
     let mut returns: HashMap<String, Vec<Token>> = HashMap::new();
+    let mut two_line_exits: HashMap<String, (Vec<Token>, Vec<Token>)> = HashMap::new();
     for i in 0..lines.len() {
         if is_label(&lines[i]) {
-            let Some(next) = lines[i + 1..].iter().find(|l| !is_label(l)) else { continue };
+            let Some((off, next)) = lines[i + 1..].iter().enumerate().find(|(_, l)| !is_label(l)) else { continue };
+            let next_idx = i + 1 + off;
             if starts(next, "return") && next.indent == lines[i].indent + 1 && next.tokens.len() <= MAX_COPIED_RETURN {
                 returns.insert(lines[i].tokens[0].t.clone(), next.tokens.clone());
+            } else if next.indent == lines[i].indent + 1
+                && next.tokens.len() <= 10
+                && !starts(next, "if")
+                && !starts(next, "while")
+                && !starts(next, "for")
+                && !starts(next, "do")
+                && !starts(next, "switch")
+                && goto_target(next).is_none()
+            {
+                if let Some(after) = lines.get(next_idx + 1) {
+                    if starts(after, "return") && after.indent == next.indent && after.tokens.len() <= MAX_COPIED_RETURN {
+                        two_line_exits.insert(lines[i].tokens[0].t.clone(), (next.tokens.clone(), after.tokens.clone()));
+                    }
+                }
             }
         }
     }
@@ -2941,31 +3871,99 @@ fn inline_exits(lines: &mut Vec<PseudoLine>) {
             l.tokens.extend(ret.iter().cloned());
         }
     }
+    // Inline tiny 2-line shared return blocks (`v = 0; return v;`) at plain `goto` and `if (C) goto` sites.
+    if !two_line_exits.is_empty() {
+        let mut i = 0;
+        let mut inserted = 0usize;
+        while i < lines.len() && inserted < 64 {
+            let Some((s1, s2)) = goto_target(&lines[i]).and_then(|t| two_line_exits.get(t)).cloned() else {
+                i += 1;
+                continue;
+            };
+            let d = lines[i].indent;
+            let addr = lines[i].address;
+            if plain_goto(&lines[i]).is_some() {
+                lines.splice(i..=i, [line(d, addr, s1), line(d, addr, s2)]);
+                inserted += 1;
+                i += 2;
+            } else if starts(&lines[i], "if") {
+                if let Some(k) = lines[i].tokens.iter().position(|t| t.k == TokenKind::Keyword && t.t == "goto") {
+                    let mut head = lines[i].tokens[..k].to_vec();
+                    if let Some(t) = head.last_mut() {
+                        t.t = format!("{} {{", t.t.trim_end());
+                    }
+                    lines.splice(
+                        i..=i,
+                        [
+                            line(d, addr, head),
+                            line(d + 1, addr, s1),
+                            line(d + 1, addr, s2),
+                            line(d, None, vec![tok("}", TokenKind::Punct)]),
+                        ],
+                    );
+                    inserted += 1;
+                    i += 4;
+                } else {
+                    i += 1;
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
     drop_unused_labels(lines);
     drop_unreachable(lines);
 
-    // A block only one jump reaches.
-    let ends = |l: &PseudoLine| l.indent == 1 && (starts(l, "return") || plain_goto(l).is_some());
+    // A block only one jump reaches (at any nesting depth, without crossing a loop/switch boundary).
+    let ends_at = |l: &PseudoLine, dep: u8| l.indent == dep && (starts(l, "return") || plain_goto(l).is_some());
+    let opens_loop_or_switch = |l: &PseudoLine| {
+        l.tokens.first().is_some_and(|t| t.k == TokenKind::Keyword && matches!(t.t.as_str(), "while" | "do" | "for" | "switch"))
+            && l.tokens.last().is_some_and(|t| t.t.ends_with('{'))
+    };
     for _ in 0..1000 {
         let totals = goto_counts(lines);
         let found = lines.iter().enumerate().skip(1).find_map(|(at, l)| {
-            if !is_label(l) || l.indent != 0 || !ends(&lines[at - 1]) || totals.get(&l.tokens[0].t) != Some(&1) {
+            if !is_label(l) {
                 return None;
             }
-            let end = at + 1 + lines[at + 1..].iter().position(ends)?;
-            if lines[at + 1..=end].iter().any(is_label) {
+            let d = l.indent;
+            if !ends_at(&lines[at - 1], d + 1) || totals.get(&l.tokens[0].t) != Some(&1) {
                 return None;
             }
+            // Find the end of the single-entry linear block starting at `at + 1` (max 32 lines).
+            let mut end = None;
+            let limit = (at + 33).min(lines.len());
+            for (k, x) in lines.iter().enumerate().take(limit).skip(at + 1) {
+                if x.indent < d + 1 || is_label(x) {
+                    break;
+                }
+                if ends_at(x, d + 1) {
+                    end = Some(k);
+                    break;
+                }
+            }
+            let end = end?;
             let from = lines.iter().position(|x| goto_target(x) == Some(l.tokens[0].t.as_str()))?;
-            // (not a jump inside a `switch`'s case list, nor the block's jump to itself)
-            (!(at..=end).contains(&from) && (plain_goto(&lines[from]).is_some() || starts(&lines[from], "if"))).then_some((at, end, from))
+            if (at..=end).contains(&from)
+                || lines[from].indent < d + 1
+                || !(plain_goto(&lines[from]).is_some() || starts(&lines[from], "if"))
+            {
+                return None;
+            }
+            // Ensure moving between `from` and `at..=end` stays inside the same enclosing block
+            // and does not cross a loop or switch header whose scope would break `break`/`continue`.
+            let (lo, hi) = (from.min(at), end.max(from));
+            let same_scope = lines[lo..=hi].iter().all(|x| x.indent > d || (is_label(x) && x.indent == d));
+            let crosses_loop = lines[lo..=hi].iter().any(|x| opens_loop_or_switch(x) && x.indent < lines[from].indent);
+            (same_scope && !crosses_loop).then_some((at, end, from, d))
         });
-        let Some((at, end, from)) = found else { break };
+        let Some((at, end, from, d)) = found else { break };
         let mut block: Vec<PseudoLine> = lines[at + 1..=end].to_vec();
         let jump = lines[from].clone();
         let mut put = Vec::new();
-        let by = if plain_goto(&jump).is_some() {
-            jump.indent - 1
+        let is_plain = plain_goto(&jump).is_some();
+        let delta: i16 = if is_plain {
+            jump.indent as i16 - (d as i16 + 1)
         } else {
             let k = jump.tokens.iter().position(|t| t.k == TokenKind::Keyword && t.t == "goto").unwrap_or(0);
             let mut head = jump.tokens[..k].to_vec();
@@ -2973,13 +3971,13 @@ fn inline_exits(lines: &mut Vec<PseudoLine>) {
                 t.t = format!("{} {{", t.t.trim_end());
             }
             put.push(line(jump.indent, jump.address, head));
-            jump.indent
+            jump.indent as i16 - d as i16
         };
         for l in &mut block {
-            l.indent += by;
+            l.indent = (l.indent as i16 + delta) as u8;
         }
         put.extend(block);
-        if by == jump.indent {
+        if !is_plain {
             put.push(line(jump.indent, None, vec![tok("}", TokenKind::Punct)]));
         }
         // The later of the two first, so the other's place stays right.
@@ -3022,6 +4020,24 @@ fn drop_unreachable(lines: &mut Vec<PseudoLine>) {
 fn drop_unused_labels(lines: &mut Vec<PseudoLine>) {
     let targets: HashSet<String> = lines.iter().filter_map(|l| goto_target(l).map(str::to_string)).collect();
     lines.retain(|l| !is_label(l) || targets.contains(&l.tokens[0].t));
+}
+
+/// The precision an operator's name ends in.
+fn suffix(op: &str) -> super::float::Fp {
+    match op.rsplit_once('.').map(|x| x.1) {
+        Some("s") => super::float::Fp::S,
+        Some("v") => super::float::Fp::V,
+        _ => super::float::Fp::D,
+    }
+}
+
+/// A finite floating-point number as C writes it.
+fn literal(bits: u64, fp: super::float::Fp) -> Option<String> {
+    match fp {
+        super::float::Fp::V => None,
+        super::float::Fp::S => Some(f32::from_bits(bits as u32)).filter(|v| v.is_finite()).map(|v| format!("{v:?}f")),
+        super::float::Fp::D => Some(f64::from_bits(bits)).filter(|v| v.is_finite()).map(|v| format!("{v:?}")),
+    }
 }
 
 #[cfg(test)]
@@ -3436,7 +4452,10 @@ mod tests {
             ],
         );
         let t = c(64, &b, true);
-        assert!(t.contains("goto") || t.contains("} else {"), "the output stays valid either way: {t}");
+        assert!(
+            t.contains("goto") || t.contains("} else {") || t.matches("return ").count() >= 2,
+            "the output stays valid either way: {t}"
+        );
     }
 
     #[test]
@@ -3498,5 +4517,59 @@ mod tests {
         assert_eq!(n.iter().map(|t| t.t.as_str()).collect::<String>(), "a1 != 0");
         let n = negate(&toks(&[("__flags_o", TokenKind::Keyword)]));
         assert_eq!(n.iter().map(|t| t.t.as_str()).collect::<String>(), "!(__flags_o)");
+    }
+
+    #[test]
+    fn win64_stack_args_and_zero_store_and_cookie_elision() {
+        // Prologue sets stack cookie (`var_18 = qword_140007040 ^ rsp`), calls a 7-arg Win64
+        // function using `and qword ptr [rsp+0x20], 0`, `and dword ptr [rsp+0x28], 0`, and
+        // `mov dword ptr [rsp+0x30], 2`, then checks cookie in epilogue and returns.
+        let b = func(
+            64,
+            &[(
+                0x1000,
+                &[
+                    "sub rsp, 0x58",
+                    "mov rax, qword ptr [0x5000]",
+                    "xor rax, rsp",
+                    "mov qword ptr [rsp+0x40], rax",
+                    "mov rcx, 1",
+                    "mov edx, 2",
+                    "mov r8, 3",
+                    "mov r9d, 0x41",
+                    "and qword ptr [rsp+0x20], 0",
+                    "and dword ptr [rsp+0x28], 0",
+                    "mov dword ptr [rsp+0x30], 2",
+                    "call 0x3000",
+                    "mov rcx, qword ptr [rsp+0x40]",
+                    "xor rcx, rsp",
+                    "call 0x3100",
+                    "add rsp, 0x58",
+                    "ret",
+                ],
+                &[],
+            )],
+        );
+        let t = c(64, &b, false);
+        assert!(!t.contains("__asm"), "and [rsp+0x20], 0 lifts without __asm:\n{t}");
+        assert!(t.contains("sub_3000(1, 2, 3, 0x41, 0, 0, 2);"), "all 7 Win64 args recovered inline:\n{t}");
+        assert!(!t.contains("sub_3100"), "MSVC stack cookie check elided:\n{t}");
+        assert!(!t.contains('^'), "stack cookie xor boilerplate elided:\n{t}");
+    }
+
+    #[test]
+    fn rotated_while_loop_eliminates_gotos() {
+        let b = func(
+            64,
+            &[
+                (0x100, &["xor eax, eax", "jmp 0x120"], &[(0x120, EdgeKind::Uncond)]),
+                (0x110, &["add eax, 1", "sub ecx, 1"], &[(0x120, EdgeKind::Fall)]),
+                (0x120, &["test ecx, ecx", "jnz 0x110"], &[(0x110, EdgeKind::True), (0x130, EdgeKind::False)]),
+                (0x130, &["ret"], &[]),
+            ],
+        );
+        let t = c(64, &b, true);
+        assert!(t.contains("while ("), "rotated loop becomes while:\n{t}");
+        assert!(!t.contains("goto"), "no stray gotos in rotated loop:\n{t}");
     }
 }

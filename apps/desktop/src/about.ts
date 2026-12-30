@@ -19,6 +19,9 @@ export const LINKS = {
   verify: `${REPO}/blob/main/docs/VERIFY.md`,
   privacy: `${REPO}/blob/main/docs/PRIVACY.md`,
   altumptic: "https://altumptic.com/standards",
+  rea: "https://github.com/morluto/rea",
+  reverseapi: "https://reverseapi.dev/",
+  bloodbrowser: "https://bloodbrowser.context.dev/",
 } as const;
 
 /** Where vulnerability reports, corrections and reports of fake copies go (also in SECURITY.md). */

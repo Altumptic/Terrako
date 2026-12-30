@@ -34,6 +34,7 @@ mod debugger;
 // The GDB remote protocol client works on every platform: it only needs a socket.
 #[path = "debugger_gdb.rs"]
 mod gdb;
+mod pty;
 
 use paranoia_core::api::Session;
 use paranoia_core::firmware::RawOptions;
@@ -77,6 +78,8 @@ struct Engine {
     debugger: Option<debugger::Debugger>,
     next: u32,
     store: Option<Store>,
+    /// Why there is no store, to tell the app instead of dropping what it asks to save.
+    store_error: String,
     /// Function knowledge base, next to the workspace. Opened per request so the
     /// `paranoia` command can use it while the app runs.
     memory_path: Option<std::path::PathBuf>,
@@ -314,12 +317,138 @@ impl Engine {
                 self.debugger = None;
                 Ok(Value::Null)
             }
+            "trace" => self.debug_trace(handle, args),
             cmd => {
                 let d = self.debugger.as_ref().ok_or("no debug session")?;
                 d.command(cmd, va)?;
                 Ok(Value::Null)
             }
         }
+    }
+
+    #[cfg(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+    fn debug_trace(&mut self, handle: Option<u32>, args: Value) -> Result<Value, String> {
+        let h = handle.ok_or("missing handle")?;
+        let s = self.sessions.get(&h).ok_or_else(|| format!("no session {h}"))?;
+        let info = s.binary().info();
+        #[cfg(windows)]
+        if info.format != paranoia_core::Format::Pe || !matches!(info.arch, paranoia_core::Arch::X86_64 | paranoia_core::Arch::X86) {
+            return Err("on Windows the tracer runs 32-bit and 64-bit Windows executables".into());
+        }
+        #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        if info.format != paranoia_core::Format::Elf || info.arch != debugger::HOST_ARCH {
+            return Err(format!("on this Linux machine the tracer runs {} ELF programs", debugger::HOST_NAME));
+        }
+        if !matches!(info.kind.as_str(), "Executable" | "Position-independent executable") {
+            return Err("only executables can be traced (libraries need a host process)".into());
+        }
+        let path = self.paths.get(&h).cloned().filter(|p| !p.is_empty()).ok_or("the file has no path on disk")?;
+        let size = info.sections.iter().map(|x| x.vaddr + x.vsize).max().unwrap_or(0).saturating_sub(info.image_base);
+        let timeout_ms = args.get("timeout_ms").and_then(Value::as_u64).unwrap_or(3000).clamp(500, 8000);
+        let interesting = [
+            "createfile",
+            "writefile",
+            "readfile",
+            "deletefile",
+            "open",
+            "fopen",
+            "connect",
+            "send",
+            "recv",
+            "socket",
+            "internetopen",
+            "winhttp",
+            "regset",
+            "regopen",
+            "createprocess",
+            "shellexecute",
+            "winexec",
+            "loadlibrary",
+            "virtualalloc",
+            "writeprocessmemory",
+            "createremotethread",
+            "outputdebugstring",
+        ];
+        let mut bp_map: HashMap<u64, (String, String)> = HashMap::new();
+        for imp in &info.imports {
+            let low = imp.name.to_ascii_lowercase();
+            if interesting.iter().any(|p| low.contains(p)) {
+                for xr in s.binary().xrefs_to(imp.address).into_iter().take(2) {
+                    if bp_map.len() < 48 {
+                        bp_map.insert(xr.from, (imp.library.clone(), imp.name.clone()));
+                    }
+                }
+            }
+        }
+        let bps: Vec<u64> = bp_map.keys().copied().collect();
+        self.debugger = None;
+        let d = debugger::Debugger::start(debugger::StartArgs {
+            path,
+            cmdline: args.get("cmdline").and_then(Value::as_str).unwrap_or("").to_string(),
+            image_base: info.image_base,
+            entry: info.entry,
+            breakpoints: bps,
+            break_on_entry: false,
+            image_size: size,
+            #[cfg(windows)]
+            wow64: info.arch == paranoia_core::Arch::X86,
+        })?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
+        let mut events: Vec<Value> = Vec::new();
+        while std::time::Instant::now() < deadline && events.len() < 128 {
+            let snap = d.snapshot();
+            if snap.state == "exited" {
+                break;
+            }
+            if snap.state == "paused" {
+                if let Some(pc) = snap.pc {
+                    if let Some((module, api)) = bp_map.get(&pc) {
+                        let reg = |name: &str| snap.regs.iter().find(|(k, _)| k == name).map(|(_, v)| *v).unwrap_or(0);
+                        let a1 = if info.arch == paranoia_core::Arch::X86_64 {
+                            if cfg!(windows) {
+                                reg("rcx")
+                            } else {
+                                reg("rdi")
+                            }
+                        } else {
+                            snap.stack.get(1).map(|(_, v)| *v).unwrap_or(0)
+                        };
+                        let a2 = if info.arch == paranoia_core::Arch::X86_64 {
+                            if cfg!(windows) {
+                                reg("rdx")
+                            } else {
+                                reg("rsi")
+                            }
+                        } else {
+                            snap.stack.get(2).map(|(_, v)| *v).unwrap_or(0)
+                        };
+                        let str_arg = (a1 >= 0x10000)
+                            .then(|| {
+                                d.read(a1, 120).ok().and_then(|bytes| {
+                                    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+                                    let s: String =
+                                        bytes[..end].iter().take_while(|&&b| (0x20..0x7f).contains(&b)).map(|&b| b as char).collect();
+                                    (s.len() >= 2).then_some(s)
+                                })
+                            })
+                            .flatten();
+                        events.push(json!({
+                            "address": pc,
+                            "module": module,
+                            "api": api,
+                            "arg1": a1,
+                            "arg2": a2,
+                            "string_arg": str_arg,
+                        }));
+                    }
+                }
+                let _ = d.command("continue", None);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = d.command("stop", None);
+        drop(d);
+        Ok(json!({ "events": events, "breakpoints": bp_map.len() }))
     }
 
     fn memory_op(&self, handle: Option<u32>, method: &str, args: Value) -> Result<Value, String> {
@@ -348,14 +477,28 @@ impl Engine {
                 let sha = args.get("sha256").and_then(Value::as_str).ok_or("missing sha256")?;
                 Ok(json!(kb.forget_source(sha).map_err(e)?))
             }
+            "sync_export" => {
+                let dir = args.get("dir").and_then(Value::as_str).ok_or("missing dir")?;
+                serde_json::to_value(kb.export_dir(std::path::Path::new(dir)).map_err(e)?).map_err(|e| e.to_string())
+            }
+            "sync_import" => {
+                let dir = args.get("dir").and_then(Value::as_str).ok_or("missing dir")?;
+                serde_json::to_value(kb.import_dir(std::path::Path::new(dir)).map_err(e)?).map_err(|e| e.to_string())
+            }
             _ => Err(format!("unknown memory method `{method}`")),
         }
     }
 
     fn store_op(&self, method: &str, args: Value) -> Result<Value, String> {
         let Some(store) = &self.store else {
-            // Without a store the app still works; it just forgets annotations.
-            return Ok(if method == "recent_list" { json!([]) } else { Value::Null });
+            // Without a store the app still works, without a recent list. Annotations are the
+            // user's work: the app must hear that they are not kept.
+            return match method {
+                "recent_list" => Ok(json!([])),
+                "recent_add" | "recent_remove" => Ok(Value::Null),
+                "annotations_get" | "annotations_set" => Err(format!("the workspace is not available: {}", self.store_error)),
+                _ => Err(format!("unknown store method `{method}`")),
+            };
         };
         let sha = || args.get("sha256").and_then(Value::as_str).map(str::to_owned).ok_or("missing sha256");
         let e = |e: paranoia_db::Error| e.to_string();
@@ -381,6 +524,33 @@ impl Engine {
     }
 }
 
+impl Engine {
+    /// `store_path` is the workspace file. When it cannot be opened the engine still analyses,
+    /// and answers every attempt to read or save annotations with the reason.
+    fn new(store_path: Option<String>) -> Self {
+        let memory_path = store_path.as_ref().map(|p| std::path::Path::new(p).with_file_name("memory.redb"));
+        let (store, store_error) = match store_path.map(|p| Store::open(&p)) {
+            Some(Ok(s)) => (Some(s), String::new()),
+            Some(Err(e)) => {
+                eprintln!("workspace store disabled: {e}");
+                (None, format!("{e}. If another program has it open, close that program and restart Terrako"))
+            }
+            None => (None, "the engine was started without one".into()),
+        };
+        Engine {
+            sessions: HashMap::new(),
+            paths: HashMap::new(),
+            #[cfg(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+            debugger: None,
+            remote: None,
+            next: 0,
+            store,
+            store_error,
+            memory_path,
+        }
+    }
+}
+
 fn hex_encode(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -393,31 +563,33 @@ fn panic_message(p: Box<dyn std::any::Any + Send>) -> String {
 }
 
 fn main() {
+    // A crafted symbol name recurses deep in the demanglers, deeper than the default main-thread stack holds.
+    let serve = std::thread::Builder::new().name("paranoia".into()).stack_size(paranoia_core::DEMANGLE_STACK).spawn(serve);
+    if let Err(p) = serve.expect("spawning the engine thread").join() {
+        std::panic::resume_unwind(p);
+    }
+}
+
+fn serve() {
     // Panics are reported to the UI as errors; keep stderr quiet in release builds.
     std::panic::set_hook(Box::new(|info| eprintln!("engine panic: {info}")));
 
-    let mut args = std::env::args().skip(1);
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.first().map(String::as_str) == Some("--pty") {
+        pty::run(&raw_args[1..]);
+        return;
+    }
+    let mut args = raw_args.into_iter();
     let mut store_path = None;
     while let Some(a) = args.next() {
         if a == "--store" {
             store_path = args.next();
         } else if a == "--version" {
-            println!("paranoia-engine {} ({})", env!("CARGO_PKG_VERSION"), env!("PARANOIA_COMMIT"));
+            println!("terrako-engine {} ({})", env!("CARGO_PKG_VERSION"), env!("PARANOIA_COMMIT"));
             return;
         }
     }
-    let memory_path = store_path.as_ref().map(|p| std::path::Path::new(p).with_file_name("memory.redb"));
-    let store = store_path.and_then(|p| Store::open(&p).map_err(|e| eprintln!("workspace store disabled: {e}")).ok());
-    let mut engine = Engine {
-        sessions: HashMap::new(),
-        paths: HashMap::new(),
-        #[cfg(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
-        debugger: None,
-        remote: None,
-        next: 0,
-        store,
-        memory_path,
-    };
+    let mut engine = Engine::new(store_path);
 
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -445,5 +617,40 @@ fn main() {
         if serde_json::to_writer(&mut out, &reply).is_err() || out.write_all(b"\n").is_err() || out.flush().is_err() {
             break; // UI went away
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(engine: &mut Engine, method: &str, args: Value) -> Result<Value, String> {
+        engine.handle(Request { id: 1, op: "store".into(), path: None, handle: None, method: Some(method.into()), args })
+    }
+
+    #[test]
+    fn annotations_that_cannot_be_saved_are_reported() {
+        let dir = std::env::temp_dir().join(format!("paranoia-engine-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("workspace.redb").to_string_lossy().into_owned();
+        let note = json!({ "sha256": "abc", "annotations": { "names": {} } });
+
+        // Another program holds the workspace when the engine starts.
+        let holder = Store::open(&path).unwrap();
+        let mut engine = Engine::new(Some(path.clone()));
+        for method in ["annotations_set", "annotations_get"] {
+            let err = store(&mut engine, method, note.clone()).unwrap_err();
+            assert!(err.contains("workspace is not available"), "{err}");
+        }
+        assert_eq!(store(&mut engine, "recent_list", Value::Null).unwrap(), json!([]));
+        assert!(store(&mut Engine::new(None), "annotations_set", note.clone()).is_err());
+        drop(holder);
+
+        let mut engine = Engine::new(Some(path));
+        store(&mut engine, "annotations_set", note.clone()).unwrap();
+        assert_eq!(store(&mut engine, "annotations_get", note.clone()).unwrap(), note["annotations"]);
+        drop(engine);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

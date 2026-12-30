@@ -20,7 +20,7 @@ Decompiler output looks plausible even when it computes something else, and tool
 
 ## What Terrako is
 
-A local-first reverse-engineering tool for PE, ELF and Mach-O, with a Rust engine shared by a desktop app, a command-line tool and an MCP server. Apache-2.0. Early release channel (0.y.z): only the latest release is supported. Source: [README.md](../../README.md), [SECURITY.md](../../SECURITY.md).
+A local-first reverse-engineering tool for PE, ELF and Mach-O, with a Rust engine shared by a desktop app, a command-line tool and an MCP server. Apache-2.0. Early release channel (0.y.z): fixes ship in the newest release only. Source: [README.md](../../README.md), [SECURITY.md](../../SECURITY.md).
 
 ## Differentiators (three, measured)
 

@@ -2,7 +2,7 @@
 // privileged (files, the native engine) goes through the narrow bridge in
 // preload.cjs.
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, safeStorage, shell, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, safeStorage, screen, shell, session } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 
@@ -13,26 +13,56 @@ const ai = require("./ai.cjs");
 const dialogs = require("./dialogs.cjs");
 const policy = require("./policy.cjs");
 const update = require("./update.cjs");
+const osv = require("./osv.cjs");
+const externalTools = require("./externalTools.cjs");
+const gitSync = require("./gitSync.cjs");
+const sandbox = require("./sandbox.cjs");
+const agentTerminal = require("./agentTerminal.cjs");
+const fridaRunner = require("./fridaRunner.cjs");
+const liveMcp = require("./liveMcp.cjs");
+const trainingSample = require("./trainingSample.cjs");
+const os = require("node:os");
 
 const isDev = !app.isPackaged && process.env.PARANOIA_DEV_URL;
 const ROOT = path.resolve(__dirname, "..");
-/** The packaged page. Only this exact file gets the bridge; other file:// pages do not. */
-const APP_URL = policy.appUrl(path.join(ROOT, "dist", "index.html"));
+/** The packaged page served over custom app:// so file:// extra privileges stay off (Strata PSB-EX-3 closed). */
+const APP_URL = policy.APP_PAGE_URL;
+const APP_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'";
 const isOwnPage = (url) => (isDev ? typeof url === "string" && url.startsWith(process.env.PARANOIA_DEV_URL) : policy.isAppPage(url, APP_URL));
 
-app.setAppUserModelId("app.paranoia.desktop");
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: policy.APP_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+    },
+  },
+]);
 
-// All local data lives in %APPDATA%\Paranoia (documented in docs/SECURITY-DESIGN.md).
-// Builds before 0.5.1 used the npm package name; move that folder over once.
+app.setAppUserModelId("com.altumptic.terrako");
+
+// All local data lives in %APPDATA%\Terrako (auto-migrates once from legacy Paranoia folder).
 {
-  // PARANOIA_DATA_DIR keeps tests and portable setups out of the real data folder.
-  const dataDir = process.env.PARANOIA_DATA_DIR ? path.resolve(process.env.PARANOIA_DATA_DIR) : path.join(app.getPath("appData"), "Paranoia");
-  const legacy = path.join(app.getPath("appData"), "@paranoia", "desktop");
-  if (!process.env.PARANOIA_DATA_DIR && !fs.existsSync(dataDir) && fs.existsSync(legacy)) {
-    try {
-      fs.renameSync(legacy, dataDir);
-    } catch {
-      /* keep going with a fresh folder */
+  // TERRAKO_DATA_DIR / PARANOIA_DATA_DIR keep tests and portable setups out of the real data folder.
+  const overrideDir = process.env.TERRAKO_DATA_DIR || process.env.PARANOIA_DATA_DIR;
+  const dataDir = overrideDir ? path.resolve(overrideDir) : path.join(app.getPath("appData"), "Terrako");
+  const legacyFolders = [
+    path.join(app.getPath("appData"), "Paranoia"),
+    path.join(app.getPath("appData"), "@paranoia", "desktop"),
+  ];
+  if (!overrideDir && !fs.existsSync(dataDir)) {
+    for (const legacy of legacyFolders) {
+      if (fs.existsSync(legacy)) {
+        try {
+          fs.renameSync(legacy, dataDir);
+          break;
+        } catch {
+          /* keep going with a fresh folder */
+        }
+      }
     }
   }
   app.setPath("userData", dataDir);
@@ -40,13 +70,16 @@ app.setAppUserModelId("app.paranoia.desktop");
 
 /** The native engine binary: bundled in resources when packaged, the cargo build otherwise. */
 function engineExe() {
-  const name = process.platform === "win32" ? "paranoia-engine.exe" : "paranoia-engine";
+  const isWin = process.platform === "win32";
+  const name = isWin ? "terrako-engine.exe" : "terrako-engine";
+  const legacy = isWin ? "paranoia-engine.exe" : "paranoia-engine";
   const candidates = app.isPackaged
-    ? [path.join(process.resourcesPath, "engine", name)]
+    ? [path.join(process.resourcesPath, "engine", name), path.join(process.resourcesPath, "engine", legacy)]
     : [
         path.join(ROOT, "..", "..", "target", "release", name),
         path.join(ROOT, "..", "..", "target", "debug", name),
-        ...(process.env.CARGO_TARGET_DIR ? [path.join(process.env.CARGO_TARGET_DIR, "release", name)] : []),
+        ...(process.env.CARGO_TARGET_DIR ? [path.join(process.env.CARGO_TARGET_DIR, "release", name), path.join(process.env.CARGO_TARGET_DIR, "debug", name)] : []),
+        path.join(ROOT, "..", "..", "target", "release", legacy),
       ];
   return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
 }
@@ -67,18 +100,44 @@ function fileArg(argv) {
   return argv.slice(app.isPackaged ? 1 : 2).find((a) => !a.startsWith("-") && fs.existsSync(a) && fs.statSync(a).isFile()) ?? null;
 }
 
+/** The last colours the page asked for, so that the next start does not flash another theme. */
+const windowColorsFile = () => path.join(app.getPath("userData"), "window-colors.json");
+let savedColors = null;
+
+function loadWindowColors() {
+  try {
+    if (fs.statSync(windowColorsFile()).size > 200) return null;
+    return policy.parseWindowColors(fs.readFileSync(windowColorsFile(), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function saveWindowColors(c) {
+  if (savedColors && savedColors.color === c.color && savedColors.symbolColor === c.symbolColor) return;
+  savedColors = c;
+  try {
+    fs.writeFileSync(windowColorsFile(), JSON.stringify(c), "utf8");
+  } catch {
+    /* read-only data folder: the next start follows the system theme */
+  }
+}
+
 function createWindow() {
+  savedColors = loadWindowColors();
+  const colors = savedColors ?? policy.WINDOW_COLORS[nativeTheme.shouldUseDarkColors ? "dark" : "light"];
+  const work = screen.getPrimaryDisplay().workAreaSize;
   win = new BrowserWindow({
-    width: 1480,
-    height: 920,
-    minWidth: 1000,
-    minHeight: 640,
+    width: Math.min(1480, work.width),
+    height: Math.min(920, work.height),
+    minWidth: 720,
+    minHeight: 520,
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#1f1e1d" : "#f5f4ee",
+    backgroundColor: colors.color,
     title: "Terrako",
     icon: path.join(ROOT, "build", "icon.png"),
     titleBarStyle: "hidden",
-    titleBarOverlay: nativeTheme.shouldUseDarkColors ? { color: "#1f1e1d", symbolColor: "#c3c1b8", height: 38 } : { color: "#f5f4ee", symbolColor: "#4d4c48", height: 38 },
+    titleBarOverlay: { color: colors.color, symbolColor: colors.symbolColor, height: 38 },
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -108,7 +167,7 @@ function createWindow() {
   });
 
   if (isDev) win.loadURL(process.env.PARANOIA_DEV_URL);
-  else win.loadFile(path.join(ROOT, "dist", "index.html"));
+  else win.loadURL(APP_URL);
 
   win.webContents.on("did-finish-load", () => {
     if (pendingOpen) {
@@ -143,12 +202,20 @@ function handle(channel, fn) {
 
 /** Files the user chose (dialogs, command line, drag & drop, recent list): the only ones the engine may open. */
 const allowedPaths = new Set();
+/** Knowledge-base / Git folders explicitly picked by the user via Browse. */
+const allowedKbDirs = new Set();
 const normPath = (p) => {
   const r = path.resolve(String(p));
   return process.platform === "win32" ? r.toLowerCase() : r;
 };
 function allowPath(p) {
   if (typeof p === "string" && p) allowedPaths.add(normPath(p));
+}
+function allowKbDir(p) {
+  if (typeof p === "string" && p.trim()) allowedKbDirs.add(normPath(p));
+}
+function kbDirAllowed(p) {
+  return typeof p === "string" && Boolean(p.trim()) && allowedKbDirs.has(normPath(p));
 }
 async function pathAllowed(p) {
   if (typeof p !== "string" || !p) return false;
@@ -221,18 +288,18 @@ handle("engine:request", async (_e, req) => {
   }
   // Starting a debuggee executes it: confirmed here, where the page cannot answer for the user.
   // The dialog names the program and the arguments, which come from the page.
-  if (req.op === "debug" && req.method === "start") {
+  if (req.op === "debug" && (req.method === "start" || req.method === "trace")) {
     const r = await dialog.showMessageBox(win, {
       type: "warning",
-      title: "Run and debug",
-      message: "Debugging runs this program on your computer.",
+      title: req.method === "trace" ? "Trace API calls" : "Run and debug",
+      message: req.method === "trace" ? "Tracing runs this program briefly under the debugger on your computer." : "Debugging runs this program on your computer.",
       detail: policy.debugDetail(sessionPaths.get(req.handle), req.args?.cmdline),
-      buttons: ["Cancel", "Run and debug"],
+      buttons: ["Cancel", req.method === "trace" ? "Run and trace" : "Run and debug"],
       defaultId: 0,
       cancelId: 0,
       noLink: true,
     });
-    if (r.response !== 1) throw new Error("Debugging cancelled");
+    if (r.response !== 1) throw new Error(req.method === "trace" ? "Tracing cancelled" : "Debugging cancelled");
   }
   const res = await engine.request(req);
   if (req.op === "open" && Number.isInteger(res)) sessionPaths.set(res, req.path);
@@ -267,7 +334,7 @@ handle("python:stop", () => python.stop());
 // AI assistant: off until configured. The page never sees the key and has no network access;
 // this process makes the request, and a remote (non-loopback) host needs the user's explicit consent.
 const aiFile = () => path.join(app.getPath("userData"), "ai-settings.json");
-/** The API key kept in memory when the OS cannot encrypt it for storage. */
+/** `{ host, key }` kept in memory when the OS cannot encrypt the API key for storage. */
 let aiSessionKey = null;
 /** The batch (naming many functions) the user approved for a remote host: its id and how many requests are left. */
 let aiBatch = null;
@@ -282,16 +349,17 @@ function aiRead() {
   }
 }
 const aiWrite = (s) => fs.writeFileSync(aiFile(), JSON.stringify(s), "utf8");
-function aiKey(s) {
-  if (aiSessionKey) return aiSessionKey;
-  if (!s.keyEnc || !safeStorage.isEncryptionAvailable()) return "";
+function aiDecrypt(keyEnc) {
+  if (!safeStorage.isEncryptionAvailable()) return "";
   try {
-    return safeStorage.decryptString(Buffer.from(s.keyEnc, "base64"));
+    return safeStorage.decryptString(Buffer.from(keyEnc, "base64"));
   } catch {
     return "";
   }
 }
-const aiPublic = (s) => ({ ...ai.publicSettings({ ...s, keyEnc: s.keyEnc || (aiSessionKey ? "session" : "") }), encryption: safeStorage.isEncryptionAvailable() });
+/** The API key for a request to `host`; "" unless a key was entered for that server. */
+const aiKey = (s, host) => ai.keyFor(s, host, { session: aiSessionKey, decrypt: aiDecrypt });
+const aiPublic = (s) => ({ ...ai.publicSettings(s, { session: aiSessionKey }), encryption: safeStorage.isEncryptionAvailable() });
 
 // The assistant's disclosure ledger: one hash-chained JSON line per request and per answer, in
 // the app's data folder. It records hashes, counts and the host — never the code or the answer.
@@ -356,21 +424,26 @@ function findOnPath(exeNames) {
   return null;
 }
 
-handle("agent:status", () => {
+function agentCliPath() {
   const isWin = process.platform === "win32";
-  const cliName = isWin ? "paranoia.exe" : "paranoia";
+  const cliName = isWin ? "terrako.exe" : "terrako";
   const candidates = [
-    ...(app.isPackaged ? [path.join(process.resourcesPath, "cli", cliName), path.join(process.resourcesPath, "engine", cliName)] : []),
+    ...(app.isPackaged ? [path.join(process.resourcesPath, "engine", cliName), path.join(process.resourcesPath, "cli", cliName)] : []),
     path.join(ROOT, "..", "..", "target", "release", cliName),
     path.join(ROOT, "..", "..", "target", "debug", cliName),
     ...(process.env.CARGO_TARGET_DIR ? [path.join(process.env.CARGO_TARGET_DIR, "release", cliName)] : []),
   ];
-  const paranoiaPath = candidates.find((p) => fs.existsSync(p)) ?? findOnPath(isWin ? ["paranoia.exe", "paranoia.cmd"] : ["paranoia"]);
+  return candidates.find((p) => fs.existsSync(p)) ?? findOnPath(isWin ? ["terrako.exe", "terrako.cmd", "paranoia.exe"] : ["terrako", "paranoia"]);
+}
+
+handle("agent:status", () => {
+  const isWin = process.platform === "win32";
+  const cliPath = agentCliPath();
   const reaPath = findOnPath(isWin ? ["rea.exe", "rea.cmd", "rea.ps1"] : ["rea"]);
   const dataDir = app.getPath("userData");
   return {
-    paranoiaPath: paranoiaPath ?? (isWin ? "paranoia.exe" : "paranoia"),
-    paranoiaFound: Boolean(paranoiaPath),
+    paranoiaPath: cliPath ?? (isWin ? "terrako.exe" : "terrako"),
+    paranoiaFound: Boolean(cliPath),
     reaPath: reaPath ?? null,
     reaFound: Boolean(reaPath),
     dataDir,
@@ -423,19 +496,15 @@ handle("ai:set", async (_e, input) => {
       next.approvedHost = cur.approvedHost;
     }
   }
-  // Key: undefined keeps it, null / "" clears it, a string replaces it (encrypted with the OS keystore when possible).
-  if (input.key === undefined) {
-    if (cur.keyEnc) next.keyEnc = cur.keyEnc;
-  } else if (typeof input.key === "string" && input.key) {
-    if (safeStorage.isEncryptionAvailable()) {
-      next.keyEnc = safeStorage.encryptString(input.key).toString("base64");
-      aiSessionKey = null;
-    } else {
-      aiSessionKey = input.key; // memory only; never written in clear text
-    }
-  } else {
-    aiSessionKey = null;
-  }
+  // Key: undefined keeps it, null / "" clears it, a string replaces it (encrypted with the OS keystore when
+  // possible). A key belongs to the server it was entered for and is never sent to another one.
+  const host = next.endpoint ? ai.parseEndpoint(next.endpoint).host : "";
+  const key = ai.nextKey(cur, input.key, host, {
+    session: aiSessionKey,
+    encrypt: safeStorage.isEncryptionAvailable() ? (k) => safeStorage.encryptString(k).toString("base64") : null,
+  });
+  Object.assign(next, key.stored);
+  aiSessionKey = key.session;
   aiConsent.clear();
   aiWrite(next);
   return aiPublic(next);
@@ -453,15 +522,15 @@ function aiApprovedEndpoint() {
 
 // The models a server offers. Sends only the API key.
 handle("ai:models", async () => {
-  const { s } = aiApprovedEndpoint();
-  return ai.listModels({ endpoint: s.endpoint, key: aiKey(s) });
+  const { s, ep } = aiApprovedEndpoint();
+  return ai.listModels({ endpoint: s.endpoint, key: aiKey(s, ep.host) });
 });
 
 // A fixed one-line prompt that proves endpoint, key and model work. Sends no code.
 handle("ai:test", async () => {
   const { s, ep } = aiApprovedEndpoint();
   const started = Date.now();
-  const text = await ai.chat({ endpoint: s.endpoint, key: aiKey(s), model: s.model, messages: ai.TEST_MESSAGES });
+  const text = await ai.chat({ endpoint: s.endpoint, key: aiKey(s, ep.host), model: s.model, messages: ai.TEST_MESSAGES });
   return { text: text.slice(0, 300), millis: Date.now() - started, host: ep.host, local: ep.local };
 });
 // One assistant request. Redaction (opt-in) replaces the file's strings and IP-like constants
@@ -479,13 +548,7 @@ handle("ai:ask", async (_e, req) => {
   const redactIps = req.redactIps === true || s.redactIps === true;
   const strings = Array.isArray(req.strings) ? req.strings.filter((v) => typeof v === "string") : [];
   const redactor = ai.createRedactor({ strings, redactStrings, redactIps });
-  const redactions = { strings: 0, ips: 0 };
-  const messages = ai.buildMessages(req.task, req).map((m) => {
-    const r = redactor.apply(m.content);
-    redactions.strings += r.strings;
-    redactions.ips += r.ips;
-    return { ...m, content: r.text };
-  });
+  const { messages, redactions } = ai.redactMessages(redactor, ai.buildMessages(req.task, req));
   // A batch is approved as a whole, with its size, before the first request leaves; the count is then enforced here.
   let inBatch = false;
   if (req.batch !== undefined && req.batch !== null) {
@@ -550,19 +613,87 @@ Every request is recorded in the disclosure ledger. You can cancel the batch at 
   const ctl = new AbortController();
   aiCancel = ctl;
   try {
-    const text = await ai.chat({ endpoint: s.endpoint, key: aiKey(s), model: s.model, messages, signal: ctl.signal });
+    let text;
+    let toolsUsed = [];
+    if (req.task === "agent") {
+      const currentHandle = [...sessionPaths.keys()].at(-1);
+      const runTool = async (tool, toolArgs) => {
+        if (currentHandle == null) return "No binary is currently open.";
+        switch (tool) {
+          case "triage_summary":
+            return JSON.stringify(await engine.request({ op: "call", handle: currentHandle, method: "triage", args: null })).slice(0, 6000);
+          case "verdict":
+            return JSON.stringify(await engine.request({ op: "call", handle: currentHandle, method: "verdict", args: { lang: req.lang || "en" } }));
+          case "weaknesses":
+            return JSON.stringify(await engine.request({ op: "call", handle: currentHandle, method: "weaknesses", args: null })).slice(0, 6000);
+          case "list_functions": {
+            const list = await engine.request({ op: "call", handle: currentHandle, method: "functions", args: null });
+            const f = String(toolArgs?.filter || "").toLowerCase();
+            return (Array.isArray(list) ? list : [])
+              .filter((x) => !f || String(x.name || "").toLowerCase().includes(f))
+              .slice(0, 40)
+              .map((x) => `0x${Number(x.address).toString(16)} ${x.name} (${x.instructions} insn)`)
+              .join("\n");
+          }
+          case "list_strings": {
+            const list = await engine.request({ op: "call", handle: currentHandle, method: "strings", args: null });
+            const f = String(toolArgs?.filter || "").toLowerCase();
+            return (Array.isArray(list) ? list : [])
+              .filter((x) => !f || String(x.value || "").toLowerCase().includes(f))
+              .slice(0, 40)
+              .map((x) => `0x${Number(x.address ?? x.offset ?? 0).toString(16)} ${JSON.stringify(x.value)}`)
+              .join("\n");
+          }
+          case "decompile": {
+            const va = Number.parseInt(String(toolArgs?.address || "").replace(/^0x/i, ""), 16);
+            if (!Number.isFinite(va)) return "Provide hex address.";
+            const p = await engine.request({ op: "call", handle: currentHandle, method: "pseudocode", args: { va } });
+            if (!p?.lines) return "No pseudocode at that address.";
+            return p.lines.slice(0, 120).map((l) => `${"  ".repeat(l.indent || 0)}${(l.tokens || []).map((t) => t.t).join("")}`).join("\n");
+          }
+          case "disassemble": {
+            const va = Number.parseInt(String(toolArgs?.address || "").replace(/^0x/i, ""), 16);
+            if (!Number.isFinite(va)) return "Provide hex address.";
+            const ins = await engine.request({ op: "call", handle: currentHandle, method: "disassemble", args: { va, count: 40 } });
+            return (Array.isArray(ins) ? ins : []).map((i) => `0x${Number(i.address).toString(16)} ${i.mnemonic} ${(i.operands || []).map((t) => t.t).join("")}`).join("\n");
+          }
+          case "xrefs_to": {
+            const va = Number.parseInt(String(toolArgs?.address || "").replace(/^0x/i, ""), 16);
+            if (!Number.isFinite(va)) return "Provide hex address.";
+            const xr = await engine.request({ op: "call", handle: currentHandle, method: "xrefs", args: { va } });
+            return JSON.stringify(Array.isArray(xr) ? xr.slice(0, 30) : []);
+          }
+          default:
+            return "Unsupported tool.";
+        }
+      };
+      const out = await ai.runToolLoop({
+        endpoint: s.endpoint,
+        key: aiKey(s, ep.host),
+        model: s.model,
+        messages,
+        runTool,
+        redact: (t) => redactor.apply(t).text,
+        signal: ctl.signal,
+      });
+      text = out.text;
+      toolsUsed = out.toolsUsed;
+    } else {
+      text = await ai.chat({ endpoint: s.endpoint, key: aiKey(s, ep.host), model: s.model, messages, signal: ctl.signal });
+    }
     try {
       aiLedgerAppend({
         event: "answer",
         host: ep.host,
         task: req.task,
+        tools_used: toolsUsed,
         response_sha256: ai.sha256Hex(text),
         response_chars: text.length,
       });
     } catch (e) {
       throw new Error(`The answer was withheld: the disclosure ledger ${aiLedgerFile()} could not be written (${e instanceof Error ? e.message : e}).`);
     }
-    return { text, name: req.task === "name" ? ai.parseName(text) : null, host: ep.host, local: ep.local, redactions };
+    return { text, name: req.task === "name" ? ai.parseName(text) : null, host: ep.host, local: ep.local, redactions, toolsUsed };
   } finally {
     if (aiCancel === ctl) aiCancel = null;
   }
@@ -670,10 +801,254 @@ handle("dialog:svd", async () => {
 
 handle("app:info", () => ({ version: app.getVersion(), engine: engineExe(), electron: process.versions.electron, platform: process.platform, arch: process.arch }));
 
+/** Shared first-run welcome flag in userData so portable and installed builds only show the intro once. */
+const welcomeSeenFile = () => path.join(app.getPath("userData"), "welcome-seen.json");
+handle("welcome:seen", () => {
+  try {
+    return JSON.parse(fs.readFileSync(welcomeSeenFile(), "utf8"))?.seen === true;
+  } catch {
+    return false;
+  }
+});
+ipcMain.on("welcome:mark-seen", (e) => {
+  if (!trusted(e)) return;
+  try {
+    fs.writeFileSync(welcomeSeenFile(), JSON.stringify({ seen: true }), "utf8");
+  } catch {
+    /* ignore read-only data dir */
+  }
+});
+
+handle("app:training-sample", () => {
+  const dest = trainingSample.writeTrainingSample(app.getPath("userData"));
+  allowPath(dest);
+  return dest;
+});
+
 // The app's only automatic-looking network call is not automatic: it runs when the user presses
 // "Check now" in Help → Check for updates. One GET to the public release list; nothing is sent
 // but the request itself, nothing is downloaded or installed (electron/update.cjs).
 handle("update:check", () => update.check((url, init) => net.fetch(url, init), app.getVersion()));
+
+// On-demand OSV CVE lookup: runs only when the user clicks "Check CVEs", sending only library names/versions.
+handle("osv:check", (_e, libs) => osv.checkCves((url, init) => net.fetch(url, init), libs));
+
+// Read-only probe and runners for optional external tools (git, jadx, ilspycmd, diec, frida, sandbox).
+handle("tools:external", () => externalTools.detectExternalTools());
+handle("tools:run", async (_e, tool, filePath) => {
+  const target = filePath || [...sessionPaths.values()].at(-1);
+  if (!target || !(await pathAllowed(target))) return { ok: false, error: "File path is not allowed." };
+  return externalTools.runExternalTool(tool, target);
+});
+
+// Optional local Git & Knowledge Base sync on a directory explicitly picked by the user.
+handle("git:pickStatus", async () => {
+  const r = await dialog.showOpenDialog(win, { title: "Select Git knowledge-base folder", properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  allowKbDir(r.filePaths[0]);
+  return gitSync.gitStatus(r.filePaths[0]);
+});
+handle("kb:pickDir", async () => {
+  const r = await dialog.showOpenDialog(win, { title: "Choose knowledge-base folder", properties: ["openDirectory", "createDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  allowKbDir(r.filePaths[0]);
+  return r.filePaths[0];
+});
+handle("kb:export", async (_e, dir, extraFiles) => {
+  if (!kbDirAllowed(dir)) return { ok: false, error: "Choose the folder with Browse first." };
+  const mem = await engine.request({ op: "memory", method: "sync_export", args: { dir } });
+  const written = [];
+  if (extraFiles && typeof extraFiles === "object") {
+    for (const [name, content] of Object.entries(extraFiles)) {
+      const safeName = path.basename(String(name)).replace(/[^a-zA-Z0-9._-]/g, "_");
+      if (safeName && typeof content === "string" && content.length <= 8 * 1024 * 1024) {
+        fs.writeFileSync(path.join(dir, safeName), content, "utf8");
+        written.push(safeName);
+      }
+    }
+  }
+  return { ok: true, memory: mem, written };
+});
+handle("kb:import", async (_e, dir, sha256) => {
+  if (!kbDirAllowed(dir)) return { ok: false, error: "Choose the folder with Browse first." };
+  const mem = await engine.request({ op: "memory", method: "sync_import", args: { dir } });
+  let annotations = null;
+  if (typeof sha256 === "string" && /^[a-f0-9]{12,64}$/i.test(sha256)) {
+    try {
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith(".annotations.json"));
+      const match = files.find((f) => f.includes(sha256.slice(0, 12).toLowerCase())) || files[0];
+      if (match) annotations = JSON.parse(fs.readFileSync(path.join(dir, match), "utf8"));
+    } catch {
+      /* optional */
+    }
+  }
+  return { ok: true, memory: mem, annotations };
+});
+handle("git:init", (_e, dir) => (kbDirAllowed(dir) ? gitSync.gitInit(dir) : { ok: false, error: "Choose the folder with Browse first." }));
+handle("git:statusDir", (_e, dir) => (kbDirAllowed(dir) ? gitSync.gitStatus(dir) : { ok: false, available: false, error: "Choose the folder with Browse first." }));
+handle("git:commit", (_e, dir, message) => (kbDirAllowed(dir) ? gitSync.gitCommit(dir, message) : { ok: false, error: "Choose the folder with Browse first." }));
+handle("git:log", (_e, dir) => (kbDirAllowed(dir) ? gitSync.gitLog(dir) : { ok: false, commits: [], error: "Choose the folder with Browse first." }));
+
+// Opt-in loopback-only live MCP bridge for external agents working on the open app.
+const liveBridge = liveMcp.createLiveMcpServer({
+  dataDir: app.getPath("userData"),
+  getState: () => {
+    const entry = [...sessionPaths.entries()].at(-1);
+    return entry ? { handle: entry[0], path: entry[1] } : { handle: null, path: null };
+  },
+  applyWrite: async (method, args) => {
+    const handle = [...sessionPaths.keys()].at(-1);
+    if (handle == null) throw new Error("No binary is open in Terrako.");
+    return engine.request({ op: "call", handle, method, args });
+  },
+  onUpdated: (payload) => win?.webContents.send("live:updated", payload),
+});
+handle("liveMcp:status", () => liveBridge.status());
+handle("liveMcp:set", (_e, enabled, allowWrites) => (enabled ? liveBridge.start({ writes: Boolean(allowWrites) }) : liveBridge.stop().then(() => liveBridge.status())));
+
+// Sandbox-guarded sample run: refuses unless an isolated sandbox is present and user confirms.
+handle("sandbox:run", async (_e, filePath) => {
+  const target = filePath || [...sessionPaths.values()].at(-1);
+  if (!target || !(await pathAllowed(target))) return { ok: false, refused: true, reason: "Path not allowed." };
+  const r = await dialog.showMessageBox(win, {
+    type: "question",
+    title: "Run in sandbox",
+    message: "Launch this file inside an isolated local sandbox (network disabled, read-only)?",
+    detail: policy.debugDetail(target, ""),
+    buttons: ["Cancel", "Launch sandbox"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  if (r.response !== 1) return { ok: false, refused: true, reason: "Cancelled." };
+  return sandbox.runInSandbox(target);
+});
+
+// Allowlisted agent CLI check (claude, codex, opencode, gemini).
+handle("agent:allowed", (_e, cmd) => agentTerminal.isAllowedAgent(cmd));
+handle("agent:detect", () => agentTerminal.detectAvailableClis(agentCliPath()));
+
+let activeAgentTerm = null;
+let agentPromptCount = 0;
+function currentSampleDir() {
+  const latest = [...sessionPaths.values()].at(-1);
+  return latest ? path.dirname(latest) : app.getPath("home");
+}
+function liveMcpConfigPath() {
+  const st = liveBridge.status();
+  if (!st.enabled) return null;
+  const p = path.join(app.getPath("userData"), "terrako-mcp-config.json");
+  const cli = agentCliPath();
+  if (!cli) return null;
+  const cfg = {
+    mcpServers: {
+      terrako: {
+        command: cli,
+        args: ["mcp", "--live", "--root", currentSampleDir(), ...(st.allowWrites ? ["--allow-writes"] : [])],
+      },
+    },
+  };
+  fs.writeFileSync(p, JSON.stringify(cfg, null, 2), "utf8");
+  return p;
+}
+handle("agent:start", (_e, cmd, cols, rows) => {
+  if (!agentTerminal.isAllowedAgent(cmd)) return { ok: false, error: "Unsupported agent CLI." };
+  if (activeAgentTerm) {
+    try { activeAgentTerm.stop(); } catch { /* ignore */ }
+    activeAgentTerm = null;
+  }
+  const cli = agentCliPath();
+  const samplePath = [...sessionPaths.values()].at(-1) ?? null;
+  activeAgentTerm = agentTerminal.startAgentSession(
+    cmd,
+    currentSampleDir(),
+    (chunk) => win?.webContents.send("agent:data", chunk),
+    (code) => {
+      activeAgentTerm = null;
+      win?.webContents.send("agent:exit", code);
+    },
+    {
+      ptyHelperPath: engineExe(),
+      cols: Number.isInteger(cols) ? cols : 96,
+      rows: Number.isInteger(rows) ? rows : 26,
+      liveMcp: liveBridge.status().enabled,
+      mcpConfigPath: liveMcpConfigPath(),
+      cliDir: cli ? path.dirname(cli) : null,
+      samplePath,
+    },
+  );
+  return { ok: true, pty: Boolean(activeAgentTerm.pty) };
+});
+handle("agent:write", (_e, text) => {
+  if (!activeAgentTerm) return false;
+  return Boolean(activeAgentTerm.write(text));
+});
+handle("agent:resize", (_e, cols, rows) => {
+  if (!activeAgentTerm || typeof activeAgentTerm.resize !== "function") return false;
+  return Boolean(activeAgentTerm.resize(cols, rows));
+});
+handle("agent:prompt", (_e, cmd, prompt) => {
+  if (!agentTerminal.isAiCli(cmd)) return { ok: false, error: "Unsupported AI CLI." };
+  const text = typeof prompt === "string" ? prompt.trim() : "";
+  if (!text) return { ok: false, error: "Empty prompt." };
+  if (activeAgentTerm) {
+    try { activeAgentTerm.stop(); } catch { /* ignore */ }
+    activeAgentTerm = null;
+  }
+  const continueSession = cmd === "claude" && agentPromptCount > 0;
+  agentPromptCount += 1;
+  const cli = agentCliPath();
+  const samplePath = [...sessionPaths.values()].at(-1) ?? null;
+  activeAgentTerm = agentTerminal.runAgentPrompt(
+    cmd,
+    text,
+    currentSampleDir(),
+    (chunk) => win?.webContents.send("agent:data", chunk),
+    (code) => {
+      activeAgentTerm = null;
+      win?.webContents.send("agent:exit", code);
+    },
+    {
+      liveMcp: liveBridge.status().enabled,
+      continueSession,
+      mcpConfigPath: liveMcpConfigPath(),
+      cliDir: cli ? path.dirname(cli) : null,
+      samplePath,
+    },
+  );
+  return { ok: true };
+});
+handle("agent:stop", () => {
+  if (activeAgentTerm) {
+    try { activeAgentTerm.stop(); } catch { /* ignore */ }
+    activeAgentTerm = null;
+  }
+  return true;
+});
+
+handle("frida:trace", async (_e, filePath, apis) => {
+  const target = filePath || [...sessionPaths.values()].at(-1);
+  if (!target || !(await pathAllowed(target))) return { ok: false, error: "Path not allowed." };
+  const r = await dialog.showMessageBox(win, {
+    type: "warning",
+    title: "Trace with Frida",
+    message: "Frida runs this program directly on your computer (without a sandbox) to trace API calls.",
+    detail: policy.debugDetail(target, ""),
+    buttons: ["Cancel", "Run with Frida"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  if (r.response !== 1) return { ok: false, cancelled: true, error: "Tracing cancelled." };
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "terrako-frida-"));
+  const tmpScript = path.join(tmpDir, "trace.js");
+  try {
+    fs.writeFileSync(tmpScript, fridaRunner.buildFridaTraceScript(Array.isArray(apis) ? apis : undefined), "utf8");
+    return await fridaRunner.runFridaTrace(target, tmpScript);
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+});
 
 // Drag & drop: the preload resolves a dropped File to its path (only real files have one).
 ipcMain.on("path:allow", (e, p) => {
@@ -682,12 +1057,13 @@ ipcMain.on("path:allow", (e, p) => {
 
 ipcMain.on("app:titlebar", (e, c) => {
   if (!trusted(e)) return;
-  const hex = /^#[0-9a-f]{6}$/i;
-  if (win && c && hex.test(c.color) && hex.test(c.symbolColor)) {
+  const colors = policy.windowColors(c);
+  if (win && colors) {
     // Missing on macOS: calling it there throws out of this handler and Electron shows an
     // "A JavaScript error occurred in the main process" dialog on every theme change.
-    if (policy.titleBarOverlaySupported(process.platform)) win.setTitleBarOverlay({ color: c.color, symbolColor: c.symbolColor, height: 38 });
-    win.setBackgroundColor(c.color);
+    if (policy.titleBarOverlaySupported(process.platform)) win.setTitleBarOverlay({ color: colors.color, symbolColor: colors.symbolColor, height: 38 });
+    win.setBackgroundColor(colors.color);
+    saveWindowColors(colors);
   }
 });
 
@@ -717,17 +1093,28 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
-    // A strict CSP for the packaged page: no remote code, no remote connections, no eval
-    // (console scripts run in a dedicated worker). index.html carries the same policy.
+    // Serve the packaged renderer strictly from dist/ over app://terrako/ with a strict CSP
+    // (no remote code, no remote connections, no eval; console scripts run in a dedicated worker).
     if (!isDev) {
-      session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
-        if (details.resourceType !== "mainFrame") return cb({});
-        cb({
-          responseHeaders: {
-            ...details.responseHeaders,
-            "Content-Security-Policy": ["default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"],
-          },
-        });
+      const distDir = path.join(ROOT, "dist");
+      const indexFile = path.join(distDir, "index.html");
+      protocol.handle(policy.APP_SCHEME, async (request) => {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          return new Response("Method Not Allowed", { status: 405 });
+        }
+        const asset = policy.resolveAppAsset(request.url, distDir);
+        if (!asset) return new Response("Not Found", { status: 404 });
+        try {
+          const body = await fs.promises.readFile(asset.filePath);
+          const headers = {
+            "Content-Type": asset.mime,
+            "X-Content-Type-Options": "nosniff",
+          };
+          if (asset.filePath === indexFile) headers["Content-Security-Policy"] = APP_CSP;
+          return new Response(request.method === "HEAD" ? null : body, { status: 200, headers });
+        } catch {
+          return new Response("Not Found", { status: 404 });
+        }
       });
     }
     // No camera, microphone, notifications, geolocation, …: the app needs none.
@@ -745,6 +1132,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("window-all-closed", () => {
+    void liveBridge.stop();
     python.stop();
     engine.stop();
     app.quit();

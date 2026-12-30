@@ -31,12 +31,16 @@ mod demangle;
 pub mod disasm;
 mod discover;
 mod dwarf;
+pub mod evidence;
+mod facts;
 pub mod firmware;
 mod flirt_sig;
+pub mod formats;
 mod frame;
 mod items;
 #[cfg(test)]
 mod lifter_tests;
+pub mod live_links;
 mod loader;
 pub mod memory;
 mod metrics;
@@ -46,6 +50,7 @@ pub mod model;
 mod native_diff_x86;
 mod nav;
 mod operands;
+pub mod parts;
 mod pdbsym;
 mod pdbtypes;
 mod ppc;
@@ -59,6 +64,7 @@ mod pseudo_types;
 mod qemu_diff;
 #[cfg(test)]
 mod qemu_diff_a64;
+pub mod report;
 mod riscv;
 mod rtti;
 mod sigs;
@@ -73,20 +79,24 @@ mod tools;
 pub mod triage;
 mod types;
 mod user_proto;
+pub mod weaknesses;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-pub use demangle::demangle;
+pub use demangle::{demangle, DEMANGLE_STACK};
+pub use evidence::{Evidence, EvidenceKind};
 pub use frame::{Frame, FrameVar};
 pub use items::{string_name, DataItem, ItemKind};
 pub use loader::detect;
 pub use model::*;
 pub use nav::{CallGraph, CallNode, InsnPatch, NameEntry};
+pub use parts::FileParts;
 pub use pdbsym::PdbReport;
 pub use pseudo::{PseudoLine, Pseudocode};
+pub use pseudo_types::is_generated_var;
 pub use rtti::{CppClass, VTable};
 pub use tools::{parse_pattern, Callee, Hit, SearchKind};
 pub use triage::{CapabilityCluster, CapabilityMatch, FunctionBreakdown, PackerVerdict, TriageFunction, TriageReport, TriageString};
@@ -100,6 +110,8 @@ use loader::{MapRange, Seed};
 pub enum Error {
     #[error("unrecognized file format (expected PE, ELF or Mach-O; for firmware or a raw image, give its architecture)")]
     UnknownFormat,
+    #[error("this is a Java class file (Java bytecode), not a native program, and Terrako cannot analyze it")]
+    JavaClass,
     #[error("this is an {0} file: it has addresses but not the architecture, so say which CPU it is for")]
     NeedsRawOptions(&'static str),
     #[error("malformed {0} file: {1}")]
@@ -119,7 +131,7 @@ pub struct SvdReport {
 }
 
 /// User-authored annotations, persisted per file hash by the front-ends.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Annotations {
     #[serde(default)]
     pub names: BTreeMap<u64, String>,
@@ -272,7 +284,8 @@ impl Binary {
     /// Loads firmware or a raw image: a plain `.bin` placed at `opts.base`, or an Intel HEX or
     /// S-record file (which carries its own addresses). The architecture comes from `opts`;
     /// see [`firmware::guess`] for a way to suggest it and the base. The hashes and the bytes
-    /// the analysis sees are those of the decoded image.
+    /// the analysis sees are those of the decoded image; `source_sha256` and `source_size` are
+    /// the file's own.
     pub fn load_raw(file_name: &str, bytes: Vec<u8>, opts: &firmware::RawOptions) -> Result<Self, Error> {
         let raw = |e: String| Error::Malformed("raw image", e);
         let (kind, segments, entry) = match firmware::decode(&bytes) {
@@ -285,6 +298,8 @@ impl Binary {
         let built = firmware::build(kind, segments, entry, opts).map_err(raw)?;
         let cortex_m = built.loaded.kind.contains("Cortex-M");
         let mut bin = Self::from_loaded(file_name, built.data, Format::Raw, built.loaded)?;
+        bin.info.source_sha256 = Some(metrics::hashes(&bytes).sha256);
+        bin.info.source_size = Some(bytes.len() as u64);
         if cortex_m {
             bin.add_cortex_m_system();
         }
@@ -331,6 +346,8 @@ impl Binary {
             entropy: metrics::entropy(&bytes),
             entropy_map: metrics::entropy_map(&bytes, 512),
             hashes,
+            source_sha256: None,
+            source_size: None,
             sections,
             imports: loaded.imports,
             exports: loaded.exports,
@@ -480,6 +497,12 @@ impl Binary {
 
     pub fn info(&self) -> &BinaryInfo {
         &self.info
+    }
+
+    /// Version information, manifest, resources, overlay, hidden files, Rich header and Go modules.
+    /// Read from the image when asked; nothing is cached.
+    pub fn parts(&self) -> FileParts {
+        parts::read(self)
     }
 
     pub fn symbols(&self) -> &[Symbol] {
@@ -949,27 +972,30 @@ impl Binary {
         out
     }
 
+    /// The references to `va`. For an import slot, those through its stubs are included and the
+    /// stubs' own jumps left out, so the list says who uses the import.
     pub fn xrefs_to(&self, va: u64) -> Vec<Xref> {
         let Some(a) = &self.analysis else { return Vec::new() };
-        let mut v: Vec<Xref> = a
-            .xrefs
-            .get(&va)
-            .map(|refs| {
-                refs.iter()
-                    .map(|r| {
-                        let f = a.function_containing(r.from);
-                        Xref {
-                            from: r.from,
-                            to: va,
-                            kind: r.kind,
-                            function: f.map(|f| f.address),
-                            function_name: f.map(|f| self.function_name(f)),
-                            text: None,
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let entry = |r: &analysis::XrefRec| {
+            let f = a.function_containing(r.from);
+            Xref {
+                from: r.from,
+                to: va,
+                kind: r.kind,
+                function: f.map(|f| f.address),
+                function_name: f.map(|f| self.function_name(f)),
+                text: None,
+            }
+        };
+        let mut v: Vec<Xref> = a.xrefs.get(&va).map(|refs| refs.iter().map(entry).collect()).unwrap_or_default();
+        if self.import_slots.contains_key(&va) {
+            let stubs: HashSet<u64> = a.functions.iter().filter(|f| f.thunk_slot == Some(va)).map(|f| f.address).collect();
+            v.extend(stubs.iter().filter_map(|s| a.xrefs.get(s)).flatten().map(entry));
+            let through = |x: &Xref| x.function.is_some_and(|f| stubs.contains(&f));
+            if !v.iter().all(through) {
+                v.retain(|x| !through(x));
+            }
+        }
         v.sort_by_key(|x| x.from);
         v.dedup_by_key(|x| x.from);
         // The referencing instruction, like IDA's xrefs dialog shows.
@@ -1162,6 +1188,9 @@ impl Binary {
             vars.remove(var);
         } else {
             vars.insert(var.to_string(), ty.to_string());
+        }
+        if vars.is_empty() {
+            self.annotations.var_types.remove(&va);
         }
     }
 

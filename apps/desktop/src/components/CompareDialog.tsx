@@ -4,6 +4,7 @@ import { kindLabel, memory, type FunctionMatch, type Unmatched } from "../engine
 import type { PseudoLine, Pseudocode, Token } from "../engine/types";
 import { useT } from "../i18n";
 import { useStore } from "../store";
+import { FileSquare } from "../stitch/FileSquare";
 import { useModal } from "./useModal";
 
 const hex = (v: number) => `0x${v.toString(16)}`;
@@ -195,6 +196,18 @@ export function CompareDialog() {
         </div>
         <div className="cmp-summary small muted">
           {t("dlg.cmp.summary", { matched: report.matches.length, identical: lists.identical.length, changed: lists.changed.length, removed: lists.removed.length, added: lists.added.length })}
+        </div>
+
+        <div className="cmp-sigs small">
+          {[
+            { name: info.file_name, sha256: info.source_sha256 ?? info.hashes.sha256 },
+            { name: compare.name, sha256: compare.sha256 },
+          ].map((f, i) => (
+            <div key={i} className="cmp-sig">
+              <FileSquare sha256={f.sha256} size={62} label={t("sig.labelNamed", { name: f.name })} />
+              <span className="ellipsis">{f.name}</span>
+            </div>
+          ))}
         </div>
 
         <div className="seg cmp-tabs">

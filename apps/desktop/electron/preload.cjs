@@ -1,14 +1,65 @@
 // The only surface the renderer gets: a handful of explicit functions.
 
-const { contextBridge, ipcRenderer, webUtils } = require("electron");
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("paranoia", {
+  setZoom: (factor) => {
+    if (typeof factor === "number" && Number.isFinite(factor) && factor >= 0.5 && factor <= 2.5) {
+      webFrame.setZoomFactor(factor);
+    }
+  },
+  onLiveUpdated: (cb) => {
+    const h = (_e, p) => cb(p);
+    ipcRenderer.on("live:updated", h);
+    return () => ipcRenderer.removeListener("live:updated", h);
+  },
+  trainingSamplePath: () => ipcRenderer.invoke("app:training-sample"),
+  runExternalTool: (tool, filePath) => ipcRenderer.invoke("tools:run", tool, filePath),
+  kbSync: {
+    pickDir: () => ipcRenderer.invoke("kb:pickDir"),
+    exportAll: (dir, extraFiles) => ipcRenderer.invoke("kb:export", dir, extraFiles),
+    importAll: (dir, sha256) => ipcRenderer.invoke("kb:import", dir, sha256),
+    gitInit: (dir) => ipcRenderer.invoke("git:init", dir),
+    gitStatus: (dir) => ipcRenderer.invoke("git:statusDir", dir),
+    gitCommit: (dir, message) => ipcRenderer.invoke("git:commit", dir, message),
+    gitLog: (dir, limit) => ipcRenderer.invoke("git:log", dir, limit),
+  },
+  liveMcp: {
+    status: () => ipcRenderer.invoke("liveMcp:status"),
+    setEnabled: (enabled, allowWrites) => ipcRenderer.invoke("liveMcp:set", enabled, allowWrites),
+  },
   engine: (req) => ipcRenderer.invoke("engine:request", req),
   openDialog: () => ipcRenderer.invoke("dialog:open"),
   pdbDialog: () => ipcRenderer.invoke("dialog:pdb"),
   svdDialog: () => ipcRenderer.invoke("dialog:svd"),
   info: () => ipcRenderer.invoke("app:info"),
+  welcomeSeen: () => ipcRenderer.invoke("welcome:seen"),
+  markWelcomeSeen: () => ipcRenderer.send("welcome:mark-seen"),
   checkForUpdates: () => ipcRenderer.invoke("update:check"),
+  checkCves: (libs) => ipcRenderer.invoke("osv:check", libs),
+  externalTools: () => ipcRenderer.invoke("tools:external"),
+  gitPickStatus: () => ipcRenderer.invoke("git:pickStatus"),
+  sandboxRun: (filePath) => ipcRenderer.invoke("sandbox:run", filePath),
+  agentAllowed: (cmd) => ipcRenderer.invoke("agent:allowed", cmd),
+  fridaTrace: (filePath, apis) => ipcRenderer.invoke("frida:trace", filePath, apis),
+  agentTerm: {
+    detect: () => ipcRenderer.invoke("agent:detect"),
+    start: (cmd, cols, rows) => ipcRenderer.invoke("agent:start", cmd, cols, rows),
+    prompt: (cmd, text) => ipcRenderer.invoke("agent:prompt", cmd, text),
+    write: (text) => ipcRenderer.invoke("agent:write", text),
+    resize: (cols, rows) => ipcRenderer.invoke("agent:resize", cols, rows),
+    stop: () => ipcRenderer.invoke("agent:stop"),
+    on: (cb) => {
+      const hData = (_e, chunk) => cb("data", chunk);
+      const hExit = (_e, code) => cb("exit", code);
+      ipcRenderer.on("agent:data", hData);
+      ipcRenderer.on("agent:exit", hExit);
+      return () => {
+        ipcRenderer.removeListener("agent:data", hData);
+        ipcRenderer.removeListener("agent:exit", hExit);
+      };
+    },
+  },
   // Known before the first paint, so the title bar can reserve room for the traffic lights.
   platform: process.platform,
   saveDialog: (name, filters) => ipcRenderer.invoke("dialog:save", name, filters),

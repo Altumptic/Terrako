@@ -1,11 +1,64 @@
 // Security rules for the main process, kept free of Electron so they can be unit-tested
 // (policy.test.cjs). main.cjs applies them to every IPC request.
 
-const { pathToFileURL } = require("node:url");
+const path = require("node:path");
+
+const APP_SCHEME = "app";
+const APP_HOST = "terrako";
+const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
+const APP_PAGE_URL = `${APP_ORIGIN}/index.html`;
+
+const ASSET_MIMES = Object.freeze({
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".wasm": "application/wasm",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+});
 
 /** The URL of the packaged page, without hash or query. */
-function appUrl(indexHtml) {
-  return pathToFileURL(indexHtml).href;
+function appUrl() {
+  return APP_PAGE_URL;
+}
+
+/**
+ * Resolves a custom `app://terrako/...` request strictly inside `distDir`.
+ * Refuses traversal, backslashes, NUL bytes, other hosts, and unknown file types.
+ */
+function resolveAppAsset(requestUrl, distDir) {
+  if (typeof requestUrl !== "string") return null;
+  if (/(?:^|[\\/])\.\.(?:[\\/]|$)|%2e%2e|%5c|\\|\0/i.test(requestUrl)) return null;
+  let u;
+  try {
+    u = new URL(requestUrl);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== `${APP_SCHEME}:` || u.hostname !== APP_HOST) return null;
+  let pathname;
+  try {
+    pathname = decodeURIComponent(u.pathname);
+  } catch {
+    return null;
+  }
+  if (pathname.includes("\0") || pathname.includes("\\")) return null;
+  const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  if (!rel || rel.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) return null;
+  const root = path.resolve(distDir);
+  const filePath = path.resolve(root, rel);
+  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+  if (!filePath.startsWith(prefix)) return null;
+  const mime = ASSET_MIMES[path.extname(filePath).toLowerCase()];
+  if (!mime) return null;
+  return { filePath, mime };
 }
 
 /** Whether `url` is the app's own page (any hash or query), and nothing else on disk. */
@@ -16,7 +69,7 @@ function isAppPage(url, app) {
 }
 
 /** Links the app may hand to the system browser. Everything else is dropped. */
-const EXTERNAL_HOSTS = new Set(["github.com", "altumptic.com", "www.altumptic.com"]);
+const EXTERNAL_HOSTS = new Set(["github.com", "altumptic.com", "www.altumptic.com", "reverseapi.dev", "bloodbrowser.context.dev"]);
 
 function externalAllowed(url) {
   let u;
@@ -60,6 +113,30 @@ function recentAddAllowed(args, isAllowed) {
  */
 function titleBarOverlaySupported(platform) {
   return platform === "win32" || platform === "linux";
+}
+
+/** The window and title-bar colours before any theme was applied: --bg-window and --text-2 of the light and dark themes. */
+const WINDOW_COLORS = Object.freeze({
+  light: Object.freeze({ color: "#e9e0cb", symbolColor: "#3d403b" }),
+  dark: Object.freeze({ color: "#161917", symbolColor: "#a9aca4" }),
+});
+
+/** The window colours the page may set: two #rrggbb strings. Returns the cleaned pair, or null when anything is off. */
+function windowColors(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const hex = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+  if (!hex(value.color) || !hex(value.symbolColor)) return null;
+  return { color: value.color, symbolColor: value.symbolColor };
+}
+
+/** The saved window colours (window-colors.json). The file is read back as untrusted: small, JSON, two colours, else null. */
+function parseWindowColors(text) {
+  if (typeof text !== "string" || text.length > 200) return null;
+  try {
+    return windowColors(JSON.parse(text));
+  } catch {
+    return null;
+  }
 }
 
 /** CPU names the engine accepts for a header-less image (paranoia_core::firmware::parse_arch). */
@@ -125,4 +202,4 @@ function debugDetail(file, cmdline) {
   );
 }
 
-module.exports = { appUrl, isAppPage, externalAllowed, storeMethodAllowed, memoryMethodAllowed, recentAddAllowed, titleBarOverlaySupported, debugDetail, rawOptions, RAW_ARCHES, gdbTarget, gdbDetail };
+module.exports = { APP_SCHEME, APP_HOST, APP_ORIGIN, APP_PAGE_URL, appUrl, resolveAppAsset, isAppPage, externalAllowed, storeMethodAllowed, memoryMethodAllowed, recentAddAllowed, titleBarOverlaySupported, debugDetail, rawOptions, RAW_ARCHES, gdbTarget, gdbDetail, WINDOW_COLORS, windowColors, parseWindowColors };

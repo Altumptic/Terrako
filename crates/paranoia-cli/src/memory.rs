@@ -382,6 +382,9 @@ pub fn memory_command(db: Option<std::path::PathBuf>, action: MemoryAction, json
                     s.updated,
                     s.sources_seen
                 );
+                if s.skipped > 0 {
+                    println!("{} links or special files were not read", s.skipped);
+                }
             }
         }
         MemoryAction::Forget { sha256 } => {

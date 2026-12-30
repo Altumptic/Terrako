@@ -11,9 +11,13 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The app's executable inside an electron-builder "unpacked" directory. */
 function findApp(d) {
-  if (process.platform === "win32") return join(d, "Paranoia.exe");
+  if (process.platform === "win32") {
+    const t = join(d, "Terrako.exe");
+    return existsSync(t) ? t : join(d, "Paranoia.exe");
+  }
   if (process.platform === "darwin") {
-    const macos = join(d, "Paranoia.app", "Contents", "MacOS");
+    const t = join(d, "Terrako.app", "Contents", "MacOS");
+    const macos = existsSync(t) ? t : join(d, "Paranoia.app", "Contents", "MacOS");
     return join(macos, readdirSync(macos)[0]);
   }
   // Linux: the Electron binary is by far the largest file at the top of the folder.

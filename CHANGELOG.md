@@ -4,22 +4,95 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 
 ## Unreleased
 
+### Fixed
+- A crafted symbol name could overflow the stack and end the engine or the `paranoia` command while demangling. Both now run on a thread with a stack large enough for the longest name that is demangled.
+
+### Added
+- "Inside the file" on the About-the-file tab: the version information the file claims (company, product, version), the rights its manifest asks for, its resources with size, entropy and SHA-256, the signature table, data appended after the program, programs and archives found inside it, the Go modules with versions, and the Microsoft build tools (Rich header). A click on an offset shows the bytes there. The same list is `paranoia parts <file>`, and `--extract <dir>` writes the pieces out under names Terrako makes itself.
+- Two themes in Altumptic's black, white and red: **vyshyvanka** and **vyshyvanka night**.
+- A theme picker with System and six themes, each shown in its own colours, in Preferences; the settings menu lists the same seven. The two high-contrast themes are choices in the picker, which replaces the separate high-contrast switch.
+- Embroidery around the work: bands on the welcome screen, under the header and in About and Preferences, a small square that sews itself while a file loads (still with reduced motion) and a rhomb over empty lists. Never under code.
+- An embroidered signature of every file, from its SHA-256, the same square as [altumptic.com/stitch](https://altumptic.com/stitch) draws: in the fingerprint panel (save it as an SVG picture or copy it as text), beside recent files and for both files of a comparison. It helps tell files apart at a glance; the hash is what proves identity.
+- **Save QR code** in the fingerprint panel: an embroidered QR code, as SVG, that holds `sha256:` and the file's hash. It has no address, so scanning it sends nothing.
+- A local profile (Settings → Profile): an optional nickname and an icon sewn from it, the same square altumptic.com/stitch gives for that word, shown beside the settings button and on the welcome screen. It is not an account and never leaves the computer.
+- A short welcome on the first start: a band and a square sew themselves in once, then you can choose the language, a nickname and a theme, open a file, or skip. A click or a key finishes it at once, it does not move with reduced motion, and Help → Show welcome again brings it back.
+- The dividers beside the list and the right column can be dragged, or focused and moved with the arrow keys; a double click or Home restores the width. The widths, and which panels are shown, are remembered.
+
+### Fixed
+- The triage no longer marks a program "high" for only writing a registry value, or "evasion" above "info" for only sleeping or changing memory protection: nearly every program does. Services and other stronger signs still count.
+- A version number in a manifest (`version="6.0.0.0"`) is no longer listed as an interesting IP address.
+- Section and import names from a file can no longer add lines or terminal color codes to `paranoia triage` and `triage_summary`, and section names there are covered by string redaction.
+- Who uses an import is now right when the call goes through a stub (every ELF program, and thunked or stripped PE): the references of an import list the calling instructions instead of the stub, the triage counts the functions that call it, and functions get their abilities. In the triage JSON and MCP each ability match also lists where it is used (`evidence`, up to 8 addresses).
+- SafeSEH of a 32-bit PE is reported only when the file lists its exception handlers. Before, any load-configuration directory counted, so a file without SafeSEH could be shown as protected.
+- The main module of a Go program is shown. It was never read from real binaries, because their module information is larger than 4 KB and is wrapped in markers that are not text.
+- A PE file with a broken export, import, resource, exception, certificate, relocation, debug, TLS, load configuration or .NET directory now opens, with a warning that names the broken part. Before, the whole file was refused as "malformed PE file"; malware and cut-off signed files hit this.
+- When the app cannot open its workspace (another program holds it, or a newer Terrako wrote it), it now says that names and comments are not being saved. Before, saving seemed to work and the work was lost on closing.
+- `paranoia mcp --workspace` no longer overwrites names and comments that the app saved after the agent opened the file.
+- An edit that is refused (a bad prototype, bad hex in a patch, a function where there is no code) no longer adds an empty undo step or throws away what you could redo. Making a function where there is no code no longer leaves the address marked as one.
+
+### Changed
+- New tests show that instructions hidden in a sample change nothing through the MCP server or the assistant, and
+  that the MCP documentation lists exactly the tools the server offers (it now names all five write tools).
+- Every label on the README is a link to its proof, the README says what Terrako will not do, and a release fails
+  when the README or the site still speaks of an older version.
+- The security design lists every cryptographic algorithm Terrako and its releases depend on, and what has to happen
+  before each one that a quantum computer could break is replaced.
+- 2026-12-28: SECURITY.md promises an acknowledgement within 72 hours, and a warning within 24 hours when a flaw
+  is already being exploited. It now says what the published end dates mean: a flaw in a listed version is fixed in
+  the newest release. No date moved. Each security line of 0.12.0 now has an identifier, says who is affected and
+  names the version that fixes it; five of them concern code that no release before 0.12.0 had.
+- The dependency audit accepts no advisory any more. The four exceptions that ran until 31 January 2027 (in
+  `minimatch`, `glob` and `plist`, used only by the packaging tools) are closed: the advisory database now lists
+  them for other versions than the ones we build with.
+- A newly published version of a dependency now waits seven days before a release can use it, unless it brings a
+  security fix. The build runs no install scripts of npm packages.
+- The release workflow can now refuse a tag that a maintainer did not sign. It starts to do so once the
+  maintainer's key is added to `keys/allowed_signers`; until then release tags stay unsigned.
+- The job that signs a release installs no packages any more: the lists of components (SBOMs) are made in a
+  separate job that cannot write or sign.
+- A final release now needs a release candidate that was public first (14 days for a major, 7 for a minor, 1 for a
+  patch release) with the same code; an urgent fix may skip it only by saying why and what was tested instead.
+
+### Fixed
+- The site and `CITATION.cff` still described 0.11.0.
+- The REA tab of "Connect an agent" offered commands for a Terrako provider that the published [REA](https://github.com/morluto/rea) does not have, so they did not work. It now adds the published REA beside Terrako, and says that REA reads files itself.
+- Debugger breakpoints no longer corrupt the debugged program: a breakpoint on the entry point, "run to" an address that has a breakpoint (or a second "run to" after stopping on the way), and on Linux a step from a breakpoint set on the current line.
+- Breakpoints set or cleared while the program is running now take effect: on Linux they did not, and on Windows programs loaded at their preferred address they were not planted.
+- On Windows, a program paused with Pause can be continued again; it stayed frozen.
+- Opening a Java `.class` file now says that it is one. It was reported as a broken Mach-O file.
+- A language chosen in the settings menu stays: Preferences no longer puts the old one back with the next change there. The theme and language shown as selected are the same in both places, and the navigation band takes the new colours at once.
+- The window starts in the colours of the theme you last used, not in the colours of an old palette.
+- For Intel HEX, S-record and raw images the fingerprint panel shows the SHA-256 of the file (the one `sha256sum` gives) beside that of the decoded image, and says which size and hashes belong to which. `paranoia info` and the MCP file summary show both too.
+- The sizes of recent files use the decimal separator of the interface language.
+- A breakpoint line in the graph has a lighter tint, so the grey code on it stays readable (4.5:1 or more).
+- Shortcuts work with the Ukrainian keyboard layout: N, X, ;, C, D and the others, and the Ctrl and Alt combinations. They also work with Caps Lock on (Ctrl+B and Ctrl+J did not).
+- Ctrl+P, Ctrl+Y and other combinations no longer also run the single-letter command of the listing, the graph or the pseudocode (Ctrl+P could create a function, Ctrl+Y could open the prototype editor).
+- In the Bytes view, typing the digits 1–6 of a byte no longer switches to another tab, the letters A–F work on the Ukrainian keyboard layout, and Cmd+C on macOS no longer patches the selected byte.
+- F5 in the C view goes back to the code; it did nothing.
+
 ## 0.12.0 — 2026-12-28
 
 **Update to this release: it has the security fixes below, which 0.11.0 does not have.**
 
 ### Security
-- The build tools use node-tar 8.1.12 instead of 7.5.24, which removes the 22 node-tar advisories (symlink escapes, PAX header injection, memory exhaustion on crafted archives) that the dependency audit had accepted until 31 January 2027 (PSB-EX-7). tar runs only on the build machine; the app itself has no runtime dependencies.
-- Six defects in the handling of malformed or hostile input, found by coverage-guided fuzzing and fixed, each with a regression test ([docs/FUZZING.md](docs/FUZZING.md)): an engine abort (stack overflow) in the C·SSA view of a long instruction chain; a panic on a `.pat` file with non-ASCII bytes; a panic on C declarations with a no-break space; minutes of work on a Thumb image with a long run of zeros (SSA view: 158 s, now 0.16 s), on corrupt ELF files with very large functions (pseudocode: 200 s, now 3 s) and on a universal Mach-O header with a corrupt architecture count (refused at once).
-
-- The commands the "Connect an agent" dialog offers to copy are quoted for the shell they are pasted into. They contain the path of the opened file, and a sample with a name such as `a$(calc).exe` could run a command when the text was pasted.
-- A crafted ELF file with a data section at the end of the address space made the search for C++ classes use all memory; a crafted PE file with very many classes took minutes to open.
-- Sending a report about the whole file to a hosted model asks on its own and says what the report holds. Before, the question spoke of one function, and an earlier yes for a function covered it.
-- The compiler version read from a file is quoted in `triage_summary`, `paranoia triage` and the assistant's report, so string redaction covers it and an agent sees that it is text from the file.
-- An agent set up from the app writes its own ledger, `agent-ledger.jsonl`. It shared the assistant's, which broke the hash chain and put answer text into a file that is said to hold none. Two programs that write to one ledger now keep one chain.
+- **GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4** (Medium). Affected: 0.11.0 and earlier, on the build machine only; no released file holds the package. Fixed: 0.12.0. The build tools use minimatch 11.
+- **TERRAKO-2026-01** (Medium). Affected: 0.11.0 and earlier. Fixed: 0.12.0. A long instruction chain aborted the engine (stack overflow) in the C·SSA view. Found by coverage-guided fuzzing, like the five below, each with a regression test ([docs/FUZZING.md](docs/FUZZING.md)).
+- **TERRAKO-2026-02** (Low). Affected: 0.11.0 and earlier. Fixed: 0.12.0. A `.pat` file with non-ASCII bytes made the signature loader panic.
+- **TERRAKO-2026-03** (Low). Affected: 0.11.0 and earlier. Fixed: 0.12.0. C declarations with a no-break space made the type parser panic.
+- **TERRAKO-2026-04** (Low). Affected: 0.11.0 and earlier. Fixed: 0.12.0. A Thumb image with a long run of zeros took minutes in the SSA view (158 s, now 0.16 s).
+- **TERRAKO-2026-05** (Low). Affected: 0.11.0 and earlier. Fixed: 0.12.0. A corrupt ELF file with very large functions took minutes to decompile (200 s, now 3 s).
+- **TERRAKO-2026-06** (Low). Affected: 0.11.0 and earlier. Fixed: 0.12.0. A universal Mach-O header with a corrupt architecture count stalled the load; it is now refused at once.
+- **TERRAKO-2026-07** (High). Affected: none released (found before this release). Fixed: 0.12.0. The commands the "Connect an agent" dialog offers to copy are quoted for the shell they are pasted into. They contain the path of the opened file, and a sample with a name such as `a$(calc).exe` could run a command when the text was pasted.
+- **TERRAKO-2026-08** (Medium). Affected: none released (found before this release). Fixed: 0.12.0. A crafted ELF file with a data section at the end of the address space made the search for C++ classes use all memory; a crafted PE file with very many classes took minutes to open.
+- **TERRAKO-2026-09** (Medium). Affected: none released (found before this release). Fixed: 0.12.0. Sending a report about the whole file to a hosted model asks on its own and says what the report holds. Before, the question spoke of one function, and an earlier yes for a function covered it.
+- **TERRAKO-2026-10** (Low). Affected: none released (found before this release). Fixed: 0.12.0. The compiler version read from a file is quoted in `triage_summary`, `paranoia triage` and the assistant's report, so string redaction covers it and an agent sees that it is text from the file.
+- **TERRAKO-2026-11** (Low). Affected: none released (found before this release). Fixed: 0.12.0. An agent set up from the app writes its own ledger, `agent-ledger.jsonl`. It shared the assistant's, which broke the hash chain and put answer text into a file that is said to hold none. Two programs that write to one ledger now keep one chain.
 
 ### Added
-- Pseudocode for ARM32, RISC-V (32 and 64 bits), MIPS and PowerPC (32 and 64 bits, both byte orders); before, these had disassembly and graphs only. ARM, Thumb-2 and AArch64 conditional instructions are values now, not text. Random C functions compiled by gcc for x86-64 and eight other targets are run and compared with their pseudocode: of 810 000 compiled functions none differ and 12 376 (1.5 %) could not be compared ([docs/VERIFICATION.md](docs/VERIFICATION.md#compiler-output-gcc)). Scalar floating point is lifted on ARM32 and Thumb-2 (VFP), RISC-V (F and D), MIPS (COP1) and PowerPC: arithmetic, `sqrt`, loads and stores, conversions, compares and the branches on them, `double`/`float` parameters, return values and call arguments and results. It is covered by unit tests and compared with QEMU on random gcc-compiled `float`/`double` functions for ARM, Thumb-2, RISC-V 64, MIPS and PowerPC (no value differs; some functions cannot be compared, see VERIFICATION.md); an ordered compare is read as C reads it (NaN is not told apart), RISC-V `fmadd`, vectors and PowerPC integer conversions stay text.
+- Pseudocode for ARM32, RISC-V (32 and 64 bits), MIPS and PowerPC (32 and 64 bits, both byte orders); before, these had disassembly and graphs only. ARM, Thumb-2 and AArch64 conditional instructions are values now, not text. Random C functions compiled by gcc for x86-64 and eight other targets are run and compared with their pseudocode: of 810 000 compiled functions none differ and 12 376 (1.5 %) could not be compared ([docs/VERIFICATION.md](docs/VERIFICATION.md#compiler-output-gcc)). Scalar floating point is lifted on AArch64, ARM32 and Thumb-2 (VFP), RISC-V (F and D), MIPS (COP1) and PowerPC: arithmetic, `sqrt`, loads and stores, conversions, compares and the branches on them, `double`/`float` parameters, return values and call arguments and results. It is covered by unit tests and compared with QEMU on random gcc-compiled `float`/`double` functions for ARM, Thumb-2, RISC-V 64, MIPS and PowerPC (no value differs; some functions cannot be compared, see VERIFICATION.md); an ordered compare is read as C reads it (NaN is not told apart).
+- Fused multiply-add is `fma()` / `fmaf()` (AArch64, ARM32, RISC-V, PowerPC); AArch64 `fccmp` and half precision (`h` registers, shown as `float`) are values; PowerPC conversions between integers and floating point are decoded (`lfiwax`, `lfiwzx`, `stfiwx`, `fcfids`, `mtvsrwa` and the others) and lifted.
+- AArch64 vector registers used whole are values: `q` loads and stores, `movi` / `dup`, and lane-wise `add`, `sub`, `mul`, `and`, `orr`, `eor`, `fadd`, `fsub`, `fmul`, `fdiv`, written as `__add_4s(a, b)`. Checked by unit tests, not against a compiler. A register that the same function also uses as a scalar keeps its vector instructions as text, and other vector instructions stay text.
+- The toolchain corpus in CI builds with MSVC too.
 - Jump tables on ARM32, Thumb-2, AArch64, RISC-V, MIPS and PowerPC (32 and 64 bits): the listing and the graph show the cases, and C·SSA writes `switch (index)`. Before, only x86 had them and the jump stayed a `goto` to an unknown address. Checked in CI on random gcc-compiled functions with a `switch` ([docs/VERIFICATION.md](docs/VERIFICATION.md#compiler-output-gcc)).
 - C++ classes in the pseudocode: `this` has its class in virtual methods, an object whose virtual table is set has its class, members read or written get names by offset (`a1->field_18`), a virtual call on an object of a known class names its slot (`v4->vfunc_2(i)`, or the method when its name is known), and table addresses read `&Book::vftable` ([docs/CPP.md](docs/CPP.md)). The app lists the classes with their bases, virtual tables and functions (menu View → List: C++ classes).
 - A call in C·SSA passes the arguments the called function reads, a few calls deep, instead of every register that might hold one; addresses in it show the string, function or variable they point to.
@@ -37,6 +110,9 @@ Notable changes in each release. The format follows [Keep a Changelog](https://k
 - Generators for WinGet, Homebrew and AUR manifests from a release's `SHA256SUMS`. Nothing has been submitted to those package managers yet.
 
 ### Changed
+- The build tools use node-tar 8.1.12 instead of 7.5.24, which removes the 22 node-tar advisories (symlink escapes, PAX
+  header injection, memory exhaustion on crafted archives) that the dependency audit had accepted until 31 January 2027
+  (PSB-EX-7). tar runs only on the build machine; the app itself has no runtime dependencies.
 - 2026-12-28: Terrako stays supported. The notice of 27 December, that support would end on 31 December 2026, is
   withdrawn, and the supported-versions table in SECURITY.md has its earlier dates back. If support ever ends, it will
   be announced at least 90 days ahead.

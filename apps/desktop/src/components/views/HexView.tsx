@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useT } from "../../i18n";
+import { keyOf } from "../../keys";
 import { addrWidth, hex, parseAddress, useStore } from "../../store";
 
 const ROW = 26;
@@ -20,6 +21,7 @@ export function HexView() {
   const session = useStore((s) => s.session)!;
   const info = useStore((s) => s.info)!;
   const cursor = useStore((s) => s.cursor);
+  const hexJump = useStore((s) => s.hexJump);
   const revision = useStore((s) => s.revision);
   const patches = useStore((s) => s.annotations.patches ?? {});
   const t = useT();
@@ -66,7 +68,8 @@ export function HexView() {
 
   // Follow the global cursor (VA -> file offset).
   useEffect(() => {
-    if (cursor == null) return;
+    // A requested file offset wins over the cursor when the view opens.
+    if (cursor == null || useStore.getState().hexJump != null) return;
     let live = true;
     session.vaToOffset(cursor).then((off) => {
       if (!live || off == null) return;
@@ -78,6 +81,21 @@ export function HexView() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cursor, session]);
+
+  useEffect(() => {
+    if (hexJump == null) return;
+    // After the virtual list has measured itself.
+    const id = setTimeout(() => {
+      if (hexJump < size) {
+        setSel(hexJump);
+        setNibble(null);
+        v.scrollToIndex(Math.floor(hexJump / COLS), { align: "center" });
+      }
+      useStore.getState().set("hexJump", null);
+    });
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hexJump]);
 
   const byteAt = (off: number): number | undefined => pages.get(Math.floor(off / PAGE))?.[off % PAGE];
 
@@ -172,9 +190,12 @@ export function HexView() {
           if (e.key === "ArrowUp") return move(-COLS), e.preventDefault();
           if (e.key === "Escape") return setNibble(null);
           // Typing hex digits patches the selected byte (two digits per byte).
-          if (/^[0-9a-fA-F]$/.test(e.key) && !e.ctrlKey && !e.altKey) {
+          const key = keyOf(e);
+          if (/^[0-9a-f]$/.test(key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
-            const d = parseInt(e.key, 16);
+            // The digits 1-6 are also the app's tab shortcuts: here they are part of a byte.
+            e.stopPropagation();
+            const d = parseInt(key, 16);
             if (nibble == null) setNibble(d);
             else {
               const b = (nibble << 4) | d;

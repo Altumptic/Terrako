@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-execFileSync("cargo", ["build", "--release", "-p", "paranoia-wasm", "--target", "wasm32-unknown-unknown"], {
+execFileSync("cargo", ["build", "--release", "--locked", "-p", "paranoia-wasm", "--target", "wasm32-unknown-unknown"], {
   cwd: root,
   stdio: "inherit",
 });

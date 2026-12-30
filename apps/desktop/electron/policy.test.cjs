@@ -4,23 +4,50 @@ const path = require("node:path");
 
 const policy = require("./policy.cjs");
 
-const index = path.resolve("/app/dist/index.html");
-const app = policy.appUrl(index);
+const app = policy.appUrl();
 
 test("only the app's own page is trusted", () => {
+  assert.equal(app, "app://terrako/index.html");
   assert.ok(policy.isAppPage(app, app));
   assert.ok(policy.isAppPage(`${app}#/overview`, app));
   assert.ok(policy.isAppPage(`${app}?x=1`, app));
-  // Another HTML file on disk, even next to the app, is not the app.
-  assert.ok(!policy.isAppPage(policy.appUrl(path.resolve("/app/dist/other.html")), app));
-  assert.ok(!policy.isAppPage(policy.appUrl(path.resolve("/samples/evil.html")), app));
+  // Another page on the same origin, another host, or a file:// page is not the app.
+  assert.ok(!policy.isAppPage("app://terrako/other.html", app));
+  assert.ok(!policy.isAppPage("app://evil/index.html", app));
+  assert.ok(!policy.isAppPage("file:///app/dist/index.html", app));
   assert.ok(!policy.isAppPage("https://example.com/", app));
   assert.ok(!policy.isAppPage(undefined, app));
+});
+
+test("app:// asset resolver stays strictly inside dist and rejects traversal", () => {
+  const dist = path.resolve("/app/dist");
+  const idx = policy.resolveAppAsset("app://terrako/", dist);
+  assert.equal(idx.filePath, path.join(dist, "index.html"));
+  assert.match(idx.mime, /^text\/html/);
+  const js = policy.resolveAppAsset("app://terrako/assets/index.js", dist);
+  assert.equal(js.filePath, path.join(dist, "assets", "index.js"));
+  assert.match(js.mime, /^text\/javascript/);
+  const wasm = policy.resolveAppAsset("app://terrako/assets/paranoia.wasm", dist);
+  assert.equal(wasm.mime, "application/wasm");
+  for (const bad of [
+    "app://evil/index.html",
+    "https://terrako/index.html",
+    "app://terrako/../package.json",
+    "app://terrako/%2e%2e/package.json",
+    "app://terrako/..\\package.json",
+    "app://terrako/assets/foo.exe",
+    "app://terrako/index.html%00.js",
+    "not a url",
+  ]) {
+    assert.equal(policy.resolveAppAsset(bad, dist), null, bad);
+  }
 });
 
 test("external links are limited to a few https hosts", () => {
   assert.ok(policy.externalAllowed("https://github.com/Altumptic/Terrako"));
   assert.ok(policy.externalAllowed("https://altumptic.com/security"));
+  assert.ok(policy.externalAllowed("https://reverseapi.dev/"));
+  assert.ok(policy.externalAllowed("https://bloodbrowser.context.dev/"));
   for (const u of [
     "http://github.com/",
     "https://github.com.evil.com/",
@@ -91,4 +118,26 @@ test("raw image options: a known CPU and plain integers only, nothing else passe
   }
   // Every CPU the page may name is one the engine knows.
   assert.ok(policy.RAW_ARCHES.has("riscv64") && policy.RAW_ARCHES.has("x86-64"));
+});
+
+test("saved window colours: two #rrggbb strings and nothing else", () => {
+  const good = { color: "#161917", symbolColor: "#A9ACA4" };
+  assert.deepEqual(policy.windowColors({ ...good, height: 1e9, extra: "<script>" }), good);
+  assert.deepEqual(policy.parseWindowColors(JSON.stringify(good)), good);
+  for (const bad of [null, undefined, [], "#161917", {}, { color: "#161917" }, { color: ["#161917"], symbolColor: "#161917" }, { color: "#161917", symbolColor: "red" }, { color: "#1619170", symbolColor: "#161917" }, { color: "#161917\n", symbolColor: "#161917" }]) {
+    assert.equal(policy.windowColors(bad), null, JSON.stringify(bad));
+  }
+  for (const bad of [undefined, "", "{", "null", "[]", "1", `{"color":"#161917","symbolColor":"#161917","pad":"${"x".repeat(400)}"}`]) {
+    assert.equal(policy.parseWindowColors(bad), null, String(bad).slice(0, 40));
+  }
+});
+
+test("the colours used before a theme is applied are the tokens of the light and dark themes", () => {
+  const css = require("node:fs").readFileSync(path.join(__dirname, "..", "src", "styles", "app.css"), "utf8");
+  const token = (block, name) => new RegExp(`${name}: (#[0-9a-f]{6});`).exec(css.slice(css.indexOf(block)))[1];
+  for (const [theme, block] of [["light", ":root {"], ["dark", ':root[data-theme="dark"] {']]) {
+    assert.deepEqual(policy.WINDOW_COLORS[theme], { color: token(block, "--bg-window"), symbolColor: token(block, "--text-2") }, theme);
+  }
+  const main = require("node:fs").readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  assert.doesNotMatch(main, /#[0-9a-f]{6}\b/i, "main.cjs takes its colours from policy.cjs");
 });

@@ -1,6 +1,6 @@
 # `paranoia query`
 
-Machine-readable answers for other programs. The [REA](https://github.com/morluto/rea) provider uses it; anything that can run a command and read JSON can too. Each run analyses the file, answers one question and prints one JSON object on one line. The file is only read.
+Machine-readable answers for other programs. Anything that can run a command and read JSON can use it. Each run analyses the file, answers one question and prints one JSON object on one line. The file is only read.
 
 ```bash
 paranoia query sample.exe inventory              # functions, imports, strings, call edges

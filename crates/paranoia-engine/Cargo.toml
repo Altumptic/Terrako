@@ -14,7 +14,7 @@ publish = false
 workspace = true
 
 [[bin]]
-name = "paranoia-engine"
+name = "terrako-engine"
 path = "src/main.rs"
 
 [dependencies]
@@ -24,8 +24,8 @@ paranoia-db.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Threading", "Win32_System_Memory", "Win32_Security", "Win32_System_Kernel", "Win32_System_SystemInformation"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_Memory", "Win32_Security", "Win32_System_Kernel", "Win32_System_SystemInformation"] }

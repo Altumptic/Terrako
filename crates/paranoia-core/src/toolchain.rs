@@ -12,6 +12,13 @@ const GO_BUILDINFO_MAGIC: &[u8; 14] = b"\xff Go buildinf:";
 const MAX_SCAN_BYTES: usize = 64 * 1024;
 const MAX_TOTAL_SCAN: usize = 2 * 1024 * 1024;
 const MAX_BUILDINFO_STR: usize = 4096;
+/// The module information of a large program is tens of kilobytes (every dependency has a line).
+const MAX_MODINFO: usize = 1 << 20;
+/// Most dependency and build-setting lines kept from the module information.
+const MAX_GO_DEPS: usize = 4096;
+const MAX_GO_SETTINGS: usize = 256;
+/// Longest module path, version, checksum or setting value kept.
+const MAX_GO_FIELD: usize = 512;
 const MAX_COMMENT_SCAN: usize = 64 * 1024;
 
 /// Parsed Go build metadata from `.go.buildinfo` / `__go_buildinfo`.
@@ -19,8 +26,22 @@ const MAX_COMMENT_SCAN: usize = 64 * 1024;
 pub struct GoBuildInfo {
     pub version: Option<String>,
     pub module: Option<String>,
+    /// Modules the program was built with, as the `dep` lines list them.
+    pub deps: Vec<GoDep>,
+    /// The `build` lines (`-buildmode`, `GOOS`, `vcs.revision` and so on).
+    pub settings: Vec<(String, String)>,
     pub ptr_size: u8,
     pub big_endian: bool,
+}
+
+/// One module a Go program depends on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GoDep {
+    pub path: String,
+    pub version: String,
+    pub sum: Option<String>,
+    /// `(path, version)` of the module that replaced this one (a `=>` line).
+    pub replaced_by: Option<(String, String)>,
 }
 
 /// Reads an unsigned LEB128 integer, returning `(value, next_offset)`.
@@ -56,27 +77,63 @@ fn read_clean_utf8(data: &[u8], start: usize, len: usize) -> Option<String> {
     Some(s.to_string())
 }
 
-/// Extracts the main module/path from Go's inline module info text (`path\t...`, `mod\t...`).
-fn parse_go_module(text: &str) -> Option<String> {
-    let mut mod_line: Option<String> = None;
-    for raw in text.lines() {
-        let line = raw.trim();
-        if let Some(rest) = line.strip_prefix("path\t") {
-            let p = rest.trim();
-            if !p.is_empty() && p.len() <= 256 {
-                return Some(p.to_string());
-            }
-        }
-        if mod_line.is_none() {
-            if let Some(rest) = line.strip_prefix("mod\t") {
-                let first = rest.split('\t').next().unwrap_or("").trim();
-                if !first.is_empty() && first.len() <= 256 {
-                    mod_line = Some(first.to_string());
+/// The module information between the 16-byte markers the Go linker puts around it, as Go's own
+/// `debug/buildinfo` strips them. The markers are not UTF-8, so plain text is left as it is.
+fn strip_modinfo_markers(raw: &[u8]) -> &[u8] {
+    if raw.len() >= 33 && raw[raw.len() - 17] == b'\n' && std::str::from_utf8(raw).is_err() {
+        &raw[16..raw.len() - 16]
+    } else {
+        raw
+    }
+}
+
+/// A field of the module information, or nothing when it is empty, huge or has control characters.
+fn go_field(s: Option<&str>) -> Option<String> {
+    let s = s?.trim();
+    (!s.is_empty() && s.len() <= MAX_GO_FIELD && !s.chars().any(char::is_control)).then(|| s.to_string())
+}
+
+/// Reads Go's module information (`path`, `mod`, `dep`, `=>` and `build` lines) into `out`.
+/// The main module is the `mod` line; a program without one is named by its `path` line.
+fn parse_go_modinfo(text: &str, out: &mut GoBuildInfo) {
+    let mut path = None;
+    let mut main = None;
+    // The dependency a following `=>` line replaces.
+    let mut replaceable = None;
+    for line in text.lines() {
+        let mut fields = line.split('\t');
+        let kind = fields.next().unwrap_or("").trim();
+        match kind {
+            "path" => path = path.or_else(|| go_field(fields.next())),
+            "mod" => main = main.or_else(|| go_field(fields.next())),
+            "dep" => {
+                replaceable = None;
+                let (Some(dep), Some(version)) = (go_field(fields.next()), go_field(fields.next())) else { continue };
+                if out.deps.len() < MAX_GO_DEPS {
+                    replaceable = Some(out.deps.len());
+                    out.deps.push(GoDep { path: dep, version, sum: go_field(fields.next()), replaced_by: None });
                 }
             }
+            "=>" => {
+                let (Some(new), version) = (go_field(fields.next()), go_field(fields.next())) else { continue };
+                if let Some(i) = replaceable.take() {
+                    out.deps[i].replaced_by = Some((new, version.unwrap_or_default()));
+                }
+            }
+            "build" => {
+                let Some(setting) = line.split_once('\t').map(|(_, rest)| rest) else { continue };
+                if let Some((key, value)) = setting.split_once('=') {
+                    if let (Some(key), Some(value)) = (go_field(Some(key)), go_field(Some(value))) {
+                        if out.settings.len() < MAX_GO_SETTINGS {
+                            out.settings.push((key, value));
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    mod_line
+    out.module = main.or(path);
 }
 
 /// Parses a Go buildinfo header starting at `magic_offset` inside `data`.
@@ -106,8 +163,10 @@ pub fn parse_go_buildinfo(data: &[u8], magic_offset: usize) -> Option<GoBuildInf
         }
         let mod_len_at = after_ver_len.checked_add(ver_len)?;
         if let Some((mod_len, after_mod_len)) = read_uvarint(data, mod_len_at) {
-            if let Some(mod_text) = read_clean_utf8(data, after_mod_len, mod_len) {
-                out.module = parse_go_module(&mod_text);
+            if mod_len <= MAX_MODINFO {
+                if let Some(raw) = after_mod_len.checked_add(mod_len).and_then(|end| data.get(after_mod_len..end)) {
+                    parse_go_modinfo(&String::from_utf8_lossy(strip_modinfo_markers(raw)), &mut out);
+                }
             }
         }
     }
@@ -455,6 +514,8 @@ mod tests {
             entropy: 0.0,
             entropy_map: Vec::new(),
             hashes: Hashes { md5: String::new(), sha1: String::new(), sha256: String::new(), imphash: None },
+            source_sha256: None,
+            source_size: None,
             sections,
             imports: Vec::new(),
             exports: Vec::new(),
@@ -508,6 +569,62 @@ mod tests {
             let _ = parse_go_buildinfo(&blob[..len], 0);
         }
         assert!(parse_go_buildinfo(b"\xff Go buildinf:\x03\x02", 0).is_none());
+    }
+
+    fn uvarint(mut v: usize, out: &mut Vec<u8>) {
+        while v >= 0x80 {
+            out.push(v as u8 | 0x80);
+            v >>= 7;
+        }
+        out.push(v as u8);
+    }
+
+    /// The layout a real binary has: varint lengths, and the module text between the linker's
+    /// 16-byte markers, which are not UTF-8.
+    fn build_go_buildinfo_real(ver: &str, text: &str) -> Vec<u8> {
+        const START: [u8; 16] = [0x30, 0x77, 0xaf, 0x0c, 0x92, 0x74, 0x08, 0x02, 0x41, 0xe1, 0xc1, 0x07, 0xe6, 0xd6, 0x18, 0xe2];
+        const END: [u8; 16] = [0xf9, 0x32, 0x43, 0x31, 0x86, 0x18, 0x20, 0x72, 0x00, 0x82, 0x42, 0x10, 0x41, 0x16, 0xd8, 0xf2];
+        let mut buf = build_go_buildinfo_inline("", "");
+        buf.truncate(32);
+        uvarint(ver.len(), &mut buf);
+        buf.extend_from_slice(ver.as_bytes());
+        let module = [&START[..], text.as_bytes(), &END[..]].concat();
+        uvarint(module.len(), &mut buf);
+        buf.extend(module);
+        buf
+    }
+
+    #[test]
+    fn reads_the_module_and_dependencies_of_a_real_layout() {
+        let mut text = String::from("path\tgithub.com/cli/cli/v2/cmd/gh\nmod\tgithub.com/cli/cli/v2\tv2.63.0\th1:main=\n");
+        for i in 0..145 {
+            text.push_str(&format!("dep\texample.com/module{i}\tv1.{i}.0\th1:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG=\n"));
+        }
+        text.push_str("dep\told.example.com/x\tv0.1.0\n=>\tnew.example.com/x\tv0.2.0\th1:zz=\n");
+        text.push_str("build\t-buildmode=exe\nbuild\tGOOS=windows\n");
+        assert!(text.len() > MAX_BUILDINFO_STR);
+        let blob = build_go_buildinfo_real("go1.23.5", &text);
+        let parsed = parse_go_buildinfo(&blob, 0).expect("valid go buildinfo");
+        assert_eq!(parsed.version.as_deref(), Some("go1.23.5"));
+        assert_eq!(parsed.module.as_deref(), Some("github.com/cli/cli/v2"));
+        assert_eq!(parsed.deps.len(), 146);
+        assert_eq!(parsed.deps[7].path, "example.com/module7");
+        assert_eq!(parsed.deps[7].version, "v1.7.0");
+        assert!(parsed.deps[7].sum.as_deref().is_some_and(|s| s.starts_with("h1:")));
+        assert_eq!(parsed.deps[145].replaced_by, Some(("new.example.com/x".into(), "v0.2.0".into())));
+        assert_eq!(parsed.settings, [("-buildmode".to_string(), "exe".to_string()), ("GOOS".to_string(), "windows".to_string())]);
+
+        // Cut anywhere, and with the length pointing past the end: no panic.
+        for len in (0..blob.len()).step_by(7) {
+            let _ = parse_go_buildinfo(&blob[..len], 0);
+        }
+        // More lines than are kept, and fields with control characters or of huge length.
+        let many = "dep\ta\tv1\n".repeat(MAX_GO_DEPS + 10) + "dep\t\u{1b}[31m\tv1\n=>\tx\n";
+        let parsed = parse_go_buildinfo(&build_go_buildinfo_real("go1.23.5", &many), 0).unwrap();
+        assert_eq!(parsed.deps.len(), MAX_GO_DEPS);
+        assert!(parsed.deps.iter().all(|d| d.path == "a" && d.replaced_by.is_none()));
+        let huge = format!("mod\t{}\tv1\npath\tshort\n", "a".repeat(MAX_GO_FIELD + 1));
+        assert_eq!(parse_go_buildinfo(&build_go_buildinfo_real("go1.23.5", &huge), 0).unwrap().module.as_deref(), Some("short"));
     }
 
     #[test]

@@ -6,12 +6,12 @@
   "license": "Apache-2.0",
   "scripts": {
     "wasm": "node ../../scripts/build-wasm.mjs",
-    "engine": "cargo build --release -p paranoia-engine",
+    "engine": "cargo build --release -p paranoia-engine -p paranoia-cli",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "test": "node --test scripts/contrast.test.mjs scripts/colors.test.mjs scripts/a11y-lint.test.mjs scripts/size-budget.test.mjs scripts/i18n.test.mjs scripts/explain.test.mjs scripts/overview.test.mjs scripts/agent-snippets.test.mjs scripts/annotate.test.mjs electron/dialogs.test.cjs electron/plugins.test.cjs electron/ai.test.cjs electron/policy.test.cjs electron/update.test.cjs",
+    "test": "node --test scripts/contrast.test.mjs scripts/colors.test.mjs scripts/a11y-lint.test.mjs scripts/size-budget.test.mjs scripts/i18n.test.mjs scripts/explain.test.mjs scripts/overview.test.mjs scripts/agent-snippets.test.mjs scripts/annotate.test.mjs scripts/appearance.test.mjs scripts/keys.test.mjs scripts/stitch.test.mjs scripts/embroidery.test.mjs scripts/qr.test.mjs scripts/profile.test.mjs scripts/welcome-intro.test.mjs scripts/layout.test.mjs scripts/report-html.test.mjs scripts/vt.test.mjs electron/dialogs.test.cjs electron/plugins.test.cjs electron/ai.test.cjs electron/policy.test.cjs electron/update.test.cjs electron/osv.test.cjs electron/gitSync.test.cjs electron/sandbox.test.cjs electron/agentTerminal.test.cjs electron/fridaRunner.test.cjs electron/liveMcp.test.cjs",
     "app": "npm run build && electron .",
     "app:dev": "node ../../scripts/dev-desktop.mjs",
     "dist": "npm run dist:win",
@@ -20,31 +20,32 @@
     "dist:mac": "npm run wasm && npm run engine && npm run build && electron-builder --mac --publish never"
   },
   "devDependencies": {
-    "@dagrejs/dagre": "^3.1.3",
-    "@fontsource-variable/inter": "^5.3.0",
-    "@fontsource-variable/jetbrains-mono": "^5.3.1",
-    "@fontsource-variable/source-serif-4": "^5.3.1",
-    "@tanstack/react-virtual": "^3.14.30",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@dagrejs/dagre": "3.1.3",
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/source-serif-4": "5.3.2",
+    "@tanstack/react-virtual": "3.15.4",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "electron": "45.7.0",
     "electron-builder": "26.18.0",
-    "lucide-react": "^1.92.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "typescript": "7.0.2",
-    "vite": "^8.4.4",
-    "zustand": "^5.1.0"
+    "jsqr": "1.4.0",
+    "lucide-react": "1.92.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
+    "zustand": "5.1.0"
   },
   "description": "Terrako — open-source reverse engineering platform",
   "author": "Terrako contributors",
   "homepage": "https://github.com/Altumptic/Terrako",
   "main": "electron/main.cjs",
   "build": {
-    "appId": "app.paranoia.desktop",
+    "appId": "com.altumptic.terrako",
     "publish": null,
-    "productName": "Paranoia",
+    "productName": "Terrako",
     "copyright": "Copyright © 2026 Terrako contributors",
     "directories": {
       "output": "out",
@@ -73,12 +74,12 @@
         }
       ],
       "icon": "build/icon.ico",
-      "artifactName": "Paranoia-${version}-${arch}-${target}.${ext}",
+      "artifactName": "Terrako-${version}-${arch}-${target}.${ext}",
       "signExts": [
         ".exe"
       ],
       "signtoolOptions": {
-        "publisherName": "Paranoia contributors",
+        "publisherName": "Terrako contributors",
         "signingHashAlgorithms": [
           "sha256"
         ],
@@ -86,8 +87,12 @@
       },
       "extraResources": [
         {
-          "from": "../../target/release/paranoia-engine.exe",
-          "to": "engine/paranoia-engine.exe"
+          "from": "../../target/release/terrako-engine.exe",
+          "to": "engine/terrako-engine.exe"
+        },
+        {
+          "from": "../../target/release/terrako.exe",
+          "to": "engine/terrako.exe"
         }
       ]
     },
@@ -99,10 +104,10 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Terrako",
       "uninstallDisplayName": "Terrako",
-      "artifactName": "Paranoia-Setup-${version}.${ext}"
+      "artifactName": "Terrako-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "Paranoia-${version}-portable.${ext}"
+      "artifactName": "Terrako-${version}-portable.${ext}"
     },
     "linux": {
       "target": [
@@ -111,7 +116,7 @@
       ],
       "icon": "build/icon.png",
       "category": "Development",
-      "executableName": "paranoia",
+      "executableName": "terrako",
       "desktop": {
         "entry": {
           "Name": "Terrako"
@@ -119,16 +124,20 @@
       },
       "maintainer": "Terrako contributors <contact@altumptic.com>",
       "synopsis": "Local-first reverse-engineering tool for PE, ELF and Mach-O",
-      "artifactName": "Paranoia-${version}-linux-${arch}.${ext}",
+      "artifactName": "Terrako-${version}-linux-${arch}.${ext}",
       "extraResources": [
         {
-          "from": "../../target/release/paranoia-engine",
-          "to": "engine/paranoia-engine"
+          "from": "../../target/release/terrako-engine",
+          "to": "engine/terrako-engine"
+        },
+        {
+          "from": "../../target/release/terrako",
+          "to": "engine/terrako"
         }
       ]
     },
     "deb": {
-      "packageName": "paranoia",
+      "packageName": "terrako",
       "packageCategory": "devel"
     },
     "mac": {
@@ -138,14 +147,19 @@
       ],
       "icon": "build/icon.png",
       "category": "public.app-category.developer-tools",
-      "artifactName": "Paranoia-${version}-mac-${arch}.${ext}",
+      "artifactName": "Terrako-${version}-mac-${arch}.${ext}",
       "binaries": [
-        "Contents/Resources/engine/paranoia-engine"
+        "Contents/Resources/engine/terrako-engine",
+        "Contents/Resources/engine/terrako"
       ],
       "extraResources": [
         {
-          "from": "../../target/release/paranoia-engine",
-          "to": "engine/paranoia-engine"
+          "from": "../../target/release/terrako-engine",
+          "to": "engine/terrako-engine"
+        },
+        {
+          "from": "../../target/release/terrako",
+          "to": "engine/terrako"
         }
       ]
     },
@@ -156,13 +170,20 @@
       "enableNodeCliInspectArguments": false,
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false,
       "loadBrowserProcessSpecificV8Snapshot": false
     }
+  },
+  "allowScripts": {
+    "electron-winstaller@5.4.0": false,
+    "fsevents@2.3.3": false
   },
   "overrides": {
     "app-builder-lib": {
       "semver": "7.8.6"
     },
-    "tar": "8.1.12"
+    "tar": "8.1.12",
+    "minimatch@>=7.4.0 <11.0.8": "11.0.21",
+    "@isaacs/nonrecursive-glob-match": "1.1.9"
   }
 }

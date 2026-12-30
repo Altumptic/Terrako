@@ -88,6 +88,16 @@ fn linux_elf() {
     }
 }
 
+/// A call to an import goes through a PLT stub: the callers are the functions that call the stub.
+#[test]
+fn linux_imports_are_attributed_through_their_stubs() {
+    let Some((p, b)) = sample(&[HOST]).filter(|_| cfg!(target_os = "linux")) else { return };
+    let mut bin = Binary::load(&p, b).expect("load");
+    bin.analyze();
+    let most = bin.info().imports.iter().map(|i| bin.xrefs_to(i.address).iter().filter(|x| x.function.is_some()).count()).max();
+    assert!(most > Some(1), "{p}: no import is used from more than one place ({most:?})");
+}
+
 #[test]
 fn macos_macho() {
     if let Some((p, b)) = sample(&[HOST, "/usr/bin/true"]).filter(|_| cfg!(target_os = "macos")) {
@@ -102,6 +112,17 @@ fn rejects_garbage() {
     // Truncated headers must error, never panic.
     assert!(Binary::load("x", b"MZ\x90\x00".to_vec()).is_err());
     assert!(Binary::load("x", b"\x7fELF\x02\x01\x01".to_vec()).is_err());
+}
+
+/// The file offset of a PE image's data directory array.
+fn pe_data_directories(bytes: &[u8]) -> Option<usize> {
+    if !bytes.starts_with(b"MZ") {
+        return None;
+    }
+    let pe = u32::from_le_bytes(bytes.get(0x3c..0x40)?.try_into().ok()?) as usize;
+    let optional = pe.checked_add(24)?;
+    let magic = bytes.get(optional..optional.checked_add(2)?)?;
+    Some(optional + if magic == [0x0b, 0x02] { 112 } else { 96 })
 }
 
 /// Hostile-input robustness: randomly corrupted samples must never panic.
@@ -124,6 +145,17 @@ fn corrupted_inputs_do_not_panic() {
         for _ in 0..(rand() % 24 + 1) {
             let pos = if rand() % 2 == 0 { (rand() % 1024) as usize } else { (rand() as usize) % bytes.len() };
             bytes[pos] = rand() as u8;
+        }
+        // PE: point some data directories elsewhere (the loader skips the damaged ones).
+        if let Some(dirs) = pe_data_directories(&bytes) {
+            for _ in 0..rand() % 3 {
+                let at = dirs + (rand() % 16) as usize * 8;
+                if let Some(entry) = bytes.get_mut(at..at + 8) {
+                    let rva = if rand() % 2 == 0 { 0x7fff_0000 } else { rand() as u32 };
+                    entry[..4].copy_from_slice(&rva.to_le_bytes());
+                    entry[4..].copy_from_slice(&((rand() % 0x1_0000) as u32).to_le_bytes());
+                }
+            }
         }
         if rand() % 4 == 0 {
             bytes.truncate((rand() as usize) % bytes.len());
@@ -1382,6 +1414,26 @@ fn thousands_of_variables_stay_fast() {
     eprintln!("{vars} variables in {:?}", started.elapsed());
     // A few seconds in a debug build.
     assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+}
+
+/// A Java class file shares its first four bytes with a universal Mach-O; it was reported as a
+/// broken Mach-O.
+#[test]
+fn a_java_class_file_is_named_as_one() {
+    // magic, minor version, major version (45: Java 1.1, 52: Java 8, 69: Java 25), constant pool
+    for (minor, major) in [(3u16, 45u16), (0, 52), (0xffff, 69)] {
+        let mut bytes = vec![0xca, 0xfe, 0xba, 0xbe];
+        bytes.extend(minor.to_be_bytes());
+        bytes.extend(major.to_be_bytes());
+        bytes.resize(64, 0);
+        let error = paranoia_core::Binary::load("Main.class", bytes).err().expect("not a native program").to_string();
+        assert!(error.contains("Java class file") && !error.contains("Mach-O"), "{error}");
+    }
+    // A universal Mach-O with two architectures is still read as Mach-O.
+    let mut fat = vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2];
+    fat.resize(64, 0);
+    let error = paranoia_core::Binary::load("fat", fat).err().expect("its slices are empty").to_string();
+    assert!(error.contains("Mach-O"), "{error}");
 }
 
 /// A universal (fat) Mach-O header whose architecture count is corrupt (0xcffaedfe, four billion)

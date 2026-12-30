@@ -2,6 +2,7 @@ import { AlertTriangle, Check, Copy, Plug, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { desktop, type AgentStatus } from "../engine/client";
+import { LINKS } from "../about";
 import { claudeCodeCommand, nextCliPath, reaCommands, type Shell } from "../agentSnippets";
 import { useT } from "../i18n";
 import { useStore } from "../store";
@@ -36,7 +37,7 @@ export function AgentConnectDialog() {
 
   const [tab, setTab] = useState<ClientTab>("rea");
   const [status, setStatus] = useState<AgentStatus | null>(null);
-  const [cliPath, setCliPath] = useState("paranoia");
+  const [cliPath, setCliPath] = useState("terrako");
   // A path typed by the person is kept when the dialog is reopened or refreshed.
   const typed = useRef(false);
   const [rootDir, setRootDir] = useState("<path/to/samples>");
@@ -46,6 +47,8 @@ export function AgentConnectDialog() {
   const [useMemory, setUseMemory] = useState(true);
   const [useWorkspace, setUseWorkspace] = useState(false);
   const [allowWrites, setAllowWrites] = useState(false);
+  const [liveOn, setLiveOn] = useState(false);
+  const [livePort, setLivePort] = useState(0);
   const [copied, setCopied] = useState<string | null>(null);
 
   const ref = useRef<HTMLDivElement>(null);
@@ -57,6 +60,11 @@ export function AgentConnectDialog() {
       const s = await desktop.agent.status();
       setStatus(s);
       setCliPath((c) => nextCliPath(c, typed.current, s.paranoiaPath));
+      if (desktop.liveMcp) {
+        const ls = await desktop.liveMcp.status();
+        setLiveOn(ls.enabled);
+        setLivePort(ls.port);
+      }
     } catch {
       /* leave manual path */
     }
@@ -88,15 +96,16 @@ export function AgentConnectDialog() {
   if (useMemory) mcpArgs.push("--memory");
   if (useWorkspace) mcpArgs.push("--workspace");
   if (allowWrites) mcpArgs.push("--allow-writes");
+  if (liveOn) mcpArgs.push("--live");
 
-  const reaSnippet = reaCommands(shell, cliPath, currentPath ?? `${rootDir}${sep}${isWin ? "sample.exe" : "sample"}`);
+  const reaSnippet = reaCommands(shell, cliPath, currentPath ?? `${rootDir}${sep}${isWin ? "sample.exe" : "sample"}`, mcpArgs);
 
   const claudeCodeSnippet = claudeCodeCommand(shell, cliPath, mcpArgs);
 
   const jsonSnippet = JSON.stringify(
     {
       mcpServers: {
-        paranoia: {
+        terrako: {
           command: cliPath,
           args: mcpArgs,
         },
@@ -110,7 +119,7 @@ export function AgentConnectDialog() {
     {
       mcp: {
         servers: {
-          paranoia: {
+          terrako: {
             type: "local",
             command: [cliPath, ...mcpArgs],
           },
@@ -122,7 +131,7 @@ export function AgentConnectDialog() {
   );
 
   const codexSnippet = [
-    `[mcp_servers.paranoia]`,
+    `[mcp_servers.terrako]`,
     `command = ${tomlString(cliPath)}`,
     `args = [${mcpArgs.map(tomlString).join(", ")}]`,
   ].join("\n");
@@ -213,6 +222,24 @@ export function AgentConnectDialog() {
             <input type="checkbox" checked={allowWrites} onChange={(e) => setAllowWrites(e.target.checked)} />
             <span>{t("dlg.agent.writes")} (<code>--allow-writes</code>)</span>
           </label>
+          {desktop?.liveMcp && (
+            <label className="ai-check">
+              <input
+                type="checkbox"
+                checked={liveOn}
+                onChange={async (e) => {
+                  const next = e.target.checked;
+                  const ls = await desktop!.liveMcp.setEnabled(next, allowWrites);
+                  setLiveOn(ls.enabled);
+                  setLivePort(ls.port);
+                }}
+              />
+              <span>
+                {t("dlg.agent.liveMcp")}
+                {liveOn && livePort > 0 ? ` (127.0.0.1:${livePort})` : ""}
+              </span>
+            </label>
+          )}
         </div>
 
         {useLedger && <p className="muted small">{t("dlg.agent.ledgerNote", { file: ledgerFile })}</p>}
@@ -240,13 +267,26 @@ export function AgentConnectDialog() {
         </div>
 
         {tab === "rea" && (
-          <SnippetBlock
-            id="rea"
-            title={t("dlg.agent.reaTitle", { shell: shellName })}
-            code={reaSnippet}
-            copied={copied}
-            onCopy={copyText}
-          />
+          <div className="agent-stack">
+            <p className="muted small">{t("dlg.agent.reaNote")}</p>
+            <SnippetBlock id="rea" title={t("dlg.agent.reaTitle", { shell: shellName })} code={reaSnippet} copied={copied} onCopy={copyText} />
+            <div className="agent-snippet">
+              <div className="agent-snippet-head">
+                <span className="small muted">{t("dlg.agent.extTitle")}</span>
+              </div>
+              <ul className="plain-list small">
+                <li>
+                  <a href={LINKS.rea} target="_blank" rel="noreferrer">REA</a> — {t("dlg.agent.ext.rea")}
+                </li>
+                <li>
+                  <a href={LINKS.reverseapi} target="_blank" rel="noreferrer">ReverseAPI.dev</a> — {t("dlg.agent.ext.reverseapi")}
+                </li>
+                <li>
+                  <a href={LINKS.bloodbrowser} target="_blank" rel="noreferrer">{t("dlg.agent.ext.bloodbrowserName")}</a> — {t("dlg.agent.ext.bloodbrowser")}
+                </li>
+              </ul>
+            </div>
+          </div>
         )}
         {tab === "claude-code" && (
           <SnippetBlock id="claude-code" title={t("dlg.agent.ccTitle", { shell: shellName })} code={claudeCodeSnippet} copied={copied} onCopy={copyText} />

@@ -2,10 +2,10 @@ cff-version: 1.2.0
 message: "If you use Terrako in your work, please cite it as below."
 title: "Terrako"
 type: software
-# Latest published release: v0.11.0 (GitHub Releases, 2026-12-22).
-# Update version and date-released when a newer release is cut.
-version: "0.11.0"
-date-released: "2026-12-22"
+# The version of these files. `node scripts/release.mjs bump` sets it with the date, and
+# `check` fails when it differs from the other version numbers.
+version: "0.12.0"
+date-released: "2026-12-28"
 license: Apache-2.0
 repository-code: "https://github.com/Altumptic/Terrako"
 url: "https://altumptic.com/products/terrako"

@@ -1,10 +1,11 @@
-import { ArrowDownAZ, ArrowDownWideNarrow, ArrowLeft, Bookmark, ChevronDown, ChevronRight, Link2, Search, Trash2 } from "lucide-react";
+import { ArrowDownAZ, ArrowDownWideNarrow, ArrowLeft, ChevronDown, ChevronRight, Link2, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { CppClass, FunctionSource, FunctionSummary, NameEntry, StringEntry, StructDef, Symbol, TypeHit } from "../engine/types";
 import { isAutoName } from "../explain";
 import { useT, type Key, type TFunction } from "../i18n";
 import { fmtAddr, fmtSize, hex, useStore, type SidebarTab } from "../store";
+import { Empty } from "../stitch/Empty";
 import { VirtualList } from "./VirtualList";
 
 /** How a function was found, in words (row tooltip). */
@@ -176,9 +177,9 @@ function FunctionsPanel() {
         </button>
       </FilterBox>
       {functions.length === 0 ? (
-        <div className="empty small">{info?.disassembly_supported ? t("side.noFunctions") : t("side.noDisasm")}</div>
+        <Empty small>{info?.disassembly_supported ? t("side.noFunctions") : t("side.noDisasm")}</Empty>
       ) : rows.length === 0 ? (
-        <div className="empty small">{t("side.noMatches")}</div>
+        <Empty small>{t("side.noMatches")}</Empty>
       ) : (
         <VirtualList
           items={rows}
@@ -243,7 +244,7 @@ function ImportsPanel() {
     <>
       <FilterBox value={q} onChange={setQ} placeholder={t("side.filter.imports")} />
       {info.imports.length === 0 ? (
-        <div className="empty small">{t("side.noImports")}</div>
+        <Empty small>{t("side.noImports")}</Empty>
       ) : (
         <VirtualList
           items={rows}
@@ -289,7 +290,7 @@ function ExportsPanel() {
       <Title title={t("side.exports")} count={info.exports.length} />
       <FilterBox value={q} onChange={setQ} placeholder={t("side.filter.exports")} />
       {info.exports.length === 0 ? (
-        <div className="empty small">{t("side.noExports")}</div>
+        <Empty small>{t("side.noExports")}</Empty>
       ) : (
         <VirtualList
           items={rows}
@@ -345,7 +346,7 @@ function StringsPanel() {
           <div className="spinner" />
         </div>
       ) : rows.length === 0 ? (
-        <div className="empty small">{t("side.noMatches")}</div>
+        <Empty small>{t("side.noMatches")}</Empty>
       ) : (
         <VirtualList
           items={rows}
@@ -449,7 +450,7 @@ function SymbolsPanel() {
           <div className="spinner" />
         </div>
       ) : symbols.length === 0 ? (
-        <div className="empty small">{t("side.noSymbols")}</div>
+        <Empty small>{t("side.noSymbols")}</Empty>
       ) : (
         <VirtualList
           items={rows}
@@ -520,9 +521,9 @@ function ClassesPanel() {
           <div className="spinner" />
         </div>
       ) : classes.length === 0 ? (
-        <div className="empty small">{t("side.noClasses")}</div>
+        <Empty small>{t("side.noClasses")}</Empty>
       ) : rows.length === 0 ? (
-        <div className="empty small">{t("side.noMatches")}</div>
+        <Empty small>{t("side.noMatches")}</Empty>
       ) : (
         <VirtualList
           items={rows}
@@ -564,14 +565,11 @@ function BookmarksPanel() {
     <>
       <Title title={t("side.bookmarks")} count={rows.length} />
       {rows.length === 0 ? (
-        <div className="empty small">
-          <div>
-            <Bookmark size={18} aria-hidden="true" />
-            <p>
-              {t("side.bookmarkHint")} <span className="kbd">Alt M</span>
-            </p>
-          </div>
-        </div>
+        <Empty small>
+          <p>
+            {t("side.bookmarkHint")} <span className="kbd">Alt M</span>
+          </p>
+        </Empty>
       ) : (
         <div className="bookmarks">
           {rows.map((b) => (

@@ -1,5 +1,5 @@
-//! `paranoia query`: stable, machine-readable answers for other tools (the REA
-//! provider uses it). Every answer is one JSON object:
+//! `paranoia query`: stable, machine-readable answers for other tools. Every
+//! answer is one JSON object:
 //!
 //! ```json
 //! {"format":"paranoia-query/1","file":{"sha256":"…","name":"…","format":"pe","arch":"x86_64","bits":64,"entry":"0x401000"},"result":…}
@@ -329,6 +329,7 @@ pub enum What {
     Bytes(String, usize),
     Types,
     Annotations,
+    Batch,
 }
 
 fn load_workspace(b: &mut Binary, workspace: Option<PathBuf>) {
@@ -380,8 +381,50 @@ pub fn run(file: &PathBuf, workspace: Option<PathBuf>, what: What) -> Result<()>
         What::Bytes(target, len) => read_bytes(&b, &target, len),
         What::Types => types(&b),
         What::Annotations => annotations(&b),
+        What::Batch => return run_batch(&mut b, &header),
     };
     println!("{}", serde_json::to_string(&json!({ "format": FORMAT, "file": header, "result": result }))?);
+    Ok(())
+}
+
+/// Reads one JSON request per line from stdin and answers on stdout without re-analysing the file.
+/// Request shape: `{"what":"inventory"|"function"|"xrefs"|"info"|"triage"|"cfg"|"bytes"|"types"|"annotations","selector":"...","length":64}`.
+fn run_batch(b: &mut Binary, header: &Value) -> Result<()> {
+    use std::io::{BufRead, Write};
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let line = line?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(e) => {
+                writeln!(stdout, "{}", serde_json::to_string(&json!({ "format": FORMAT, "file": header, "error": e.to_string() }))?)?;
+                stdout.flush()?;
+                continue;
+            }
+        };
+        let what = req.get("what").and_then(Value::as_str).unwrap_or("");
+        let sel = req.get("selector").and_then(Value::as_str).unwrap_or("");
+        let len = req.get("length").and_then(Value::as_u64).unwrap_or(64) as usize;
+        let result = match what {
+            "inventory" => inventory(b),
+            "function" => function(b, sel),
+            "xrefs" => xrefs(b, sel),
+            "info" => info(b),
+            "triage" => triage(b),
+            "cfg" => cfg(b, sel),
+            "bytes" => read_bytes(b, sel, len),
+            "types" => types(b),
+            "annotations" => annotations(b),
+            _ => Value::Null,
+        };
+        writeln!(stdout, "{}", serde_json::to_string(&json!({ "format": FORMAT, "file": header, "result": result }))?)?;
+        stdout.flush()?;
+    }
     Ok(())
 }
 

@@ -129,6 +129,34 @@ export interface TriageReport {
   top_functions: TriageFunction[];
 }
 
+export interface ResourcePart {
+  type_name: string;
+  type_id: number | null;
+  name: string;
+  lang: number | null;
+  offset: number;
+  address: number;
+  size: number;
+  entropy: number | null;
+  sha256: string | null;
+  magic: string | null;
+}
+
+/** What is inside the file besides its code (parts.rs). */
+export interface FileParts {
+  version: KeyValue[];
+  file_version: string | null;
+  product_version: string | null;
+  manifest: { level: string | null; ui_access: boolean | null; auto_elevate: boolean | null; offset: number; size: number } | null;
+  resources: ResourcePart[];
+  overlay: { offset: number; size: number; entropy: number | null; sha256: string | null; magic: string | null } | null;
+  certificate: { offset: number; size: number } | null;
+  rich: { product: number; build: number; count: number }[];
+  embedded: { magic: string; offset: number; size: number; within: "resource" | "overlay" | "section" | "file"; place: string }[];
+  go_modules: { path: string; version: string; sum: string | null; replaced_by: [string, string] | null }[];
+  warnings: string[];
+}
+
 export interface BinaryInfo {
   file_name: string;
   file_size: number;
@@ -141,7 +169,11 @@ export interface BinaryInfo {
   image_base: number;
   entropy: number;
   entropy_map: number[];
+  /** Of the bytes analysed: for a firmware or raw image the decoded image (see source_sha256). */
   hashes: Hashes;
+  /** Firmware and raw images only: the SHA-256 and size of the file on disk. */
+  source_sha256?: string;
+  source_size?: number;
   sections: Section[];
   imports: Import[];
   exports: Export[];
@@ -400,6 +432,68 @@ export interface CppClass {
 }
 
 export type SearchKind = "bytes" | "text" | "immediate";
+
+export interface WeaknessFinding {
+  id: string;
+  category: string;
+  severity: "high" | "medium" | "low";
+  title: string;
+  reason: string;
+  evidence: { kind: string; address: number | null; offset: number | null; function: number | null; function_name: string | null; text: string }[];
+}
+
+export interface WeaknessReport {
+  summary: { high: number; medium: number; low: number; total: number };
+  findings: WeaknessFinding[];
+}
+
+export interface StructureMap {
+  entry: number;
+  nodes: { address: number; name: string; kind: string; size: number; callers: number; callees: number }[];
+  edges: { from: number; from_name: string; to: number; to_name: string; to_import: boolean }[];
+  mermaid: string;
+}
+
+export interface ExternalFormatHint {
+  kind: string;
+  tool: string;
+  reason: string;
+  details?: string[];
+}
+
+export interface DetectedLibrary {
+  name: string;
+  version: string | null;
+  ecosystem: string;
+  purl: string | null;
+  source: string;
+}
+
+export interface ProgramVerdict {
+  role: string;
+  summary: string;
+  evidence: { kind: string; address: number | null; offset: number | null; function: number | null; function_name: string | null; text: string }[];
+  notable: { label: string; severity: string; evidence: { kind: string; address: number | null; offset: number | null; function: number | null; function_name: string | null; text: string }[] }[];
+  caveat: string;
+}
+
+export interface TraceEvent {
+  address: number;
+  module: string;
+  api: string;
+  arg1: number;
+  arg2: number;
+  string_arg: string | null;
+}
+
+export interface HarLink {
+  url: string;
+  host: string;
+  matched_string: string;
+  string_address: number | null;
+  function: number | null;
+  function_name: string | null;
+}
 
 export interface Hit {
   address: number | null;

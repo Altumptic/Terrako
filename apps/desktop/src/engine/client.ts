@@ -4,7 +4,8 @@
 //  * WASM: the same engine compiled to WebAssembly in a Web Worker (browser build).
 
 import { isDefaultAnalysis, readAnalysisOptions, type AnalysisOptions } from "../analysisOptions";
-import type { AddressInfo, AnalysisStats, Annotations, BinaryInfo, CallGraph, Callee, CppClass, Frame, FunctionGraph, FunctionSummary, Hit, InsnPatch, Instruction, ItemKind, NameEntry, PdbReport, Pseudocode, SearchHit, SearchKind, SigReport, StringEntry, StructDef, Symbol, TriageReport, TypeHit, TypeLibrary, Xref } from "./types";
+import type { AddressInfo, AnalysisStats, Annotations, BinaryInfo, CallGraph, Callee, CppClass, DetectedLibrary, Frame, FunctionGraph, FileParts,
+  FunctionSummary, HarLink, Hit, InsnPatch, Instruction, ItemKind, NameEntry, PdbReport, ProgramVerdict, Pseudocode, SearchHit, SearchKind, SigReport, StringEntry, StructDef, StructureMap, Symbol, TriageReport, TypeHit, TypeLibrary, WeaknessReport, Xref, ExternalFormatHint } from "./types";
 import type { WorkerRequest, WorkerResponse } from "./wasm.worker";
 
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
@@ -36,6 +37,8 @@ export interface RecentFile {
   name: string;
   path: string | null;
   sha256: string;
+  /** Of the file on disk, when the analysed bytes are not the file's (a decoded firmware image). */
+  fileSha256?: string;
   format: string;
   arch: string;
   size: number;
@@ -152,6 +155,8 @@ export interface AiSettings {
   endpoint: string;
   model: string;
   hasKey: boolean;
+  /** The server (`host:port`) the saved key was entered for; "" when there is none. */
+  keyHost: string;
   local: boolean;
   host: string;
   /** Replace the file's strings (and names derived from them) with placeholders before sending. */
@@ -169,6 +174,7 @@ export interface AiAnswer {
   local: boolean;
   /** Placeholders actually substituted in the request. */
   redactions: { strings: number; ips: number };
+  toolsUsed?: string[];
 }
 
 export interface PluginInfo {
@@ -248,14 +254,48 @@ export interface AgentStatus {
 }
 
 export interface DesktopBridge {
+  setZoom(factor: number): void;
+  onLiveUpdated(cb: (payload: { method: string; count: number }) => void): () => void;
+  trainingSamplePath(): Promise<string>;
+  runExternalTool(tool: string, filePath?: string | null): Promise<{ ok: boolean; tool?: string; output?: string; error?: string }>;
+  kbSync: {
+    pickDir(): Promise<string | null>;
+    exportAll(dir: string, extraFiles?: Record<string, string>): Promise<{ ok: boolean; error?: string; written?: string[]; memory?: { functions?: number; sources?: number } }>;
+    importAll(dir: string, sha256?: string): Promise<{ ok: boolean; error?: string; memory?: { added?: number; merged?: number; updated?: number }; annotations?: Annotations | null }>;
+    gitInit(dir: string): Promise<{ ok: boolean; output?: string; error?: string }>;
+    gitStatus(dir: string): Promise<{ ok: boolean; available: boolean; branch?: string | null; changes?: string[]; error?: string }>;
+    gitCommit(dir: string, message: string): Promise<{ ok: boolean; output?: string; error?: string }>;
+    gitLog(dir: string, limit?: number): Promise<{ ok: boolean; commits: string[]; error?: string }>;
+  };
+  liveMcp: {
+    status(): Promise<{ enabled: boolean; port: number; allowWrites: boolean; configPath: string }>;
+    setEnabled(enabled: boolean, allowWrites: boolean): Promise<{ enabled: boolean; port: number; allowWrites: boolean; configPath: string }>;
+  };
   engine(req: Record<string, unknown>): Promise<unknown>;
   openDialog(): Promise<string | null>;
   pdbDialog(): Promise<string | null>;
   /** Native picker for a CMSIS-SVD file; the chosen path may then be passed to `load_svd`. */
   svdDialog(): Promise<string | null>;
   info(): Promise<{ version: string; engine: string; electron: string; platform: string; /** `process.arch` of the shell: x64, arm64, … */ arch: string }>;
+  welcomeSeen(): Promise<boolean>;
+  markWelcomeSeen(): void;
   /** One request to GitHub's public release list, only when the user asks. Never downloads anything. */
   checkForUpdates(): Promise<UpdateResult>;
+  checkCves(libs: { name: string; version?: string; ecosystem?: string }[]): Promise<{ ok: boolean; error?: string; skipped?: number; results: { name: string; version: string | null; vulns: { id: string; summary: string }[] }[] }>;
+  externalTools(): Promise<{ git: boolean; jadx: boolean; ilspycmd: boolean; diec: boolean; frida: boolean; bwrap?: boolean; firejail?: boolean; sandbox: boolean; winSandbox?: boolean }>;
+  gitPickStatus(): Promise<{ ok: boolean; available: boolean; branch?: string | null; changes?: string[]; error?: string } | null>;
+  sandboxRun(filePath: string): Promise<{ ok: boolean; refused: boolean; reason?: string; stdout?: string }>;
+  agentAllowed(cmd: string): Promise<boolean>;
+  fridaTrace(filePath: string, apis?: string[]): Promise<{ ok: boolean; cancelled?: boolean; error?: string; output?: string }>;
+  agentTerm: {
+    detect(): Promise<Record<string, boolean>>;
+    start(cmd: string, cols?: number, rows?: number): Promise<{ ok: boolean; pty?: boolean; error?: string }>;
+    prompt(cmd: string, text: string): Promise<{ ok: boolean; error?: string }>;
+    write(text: string): Promise<boolean>;
+    resize(cols: number, rows: number): Promise<boolean>;
+    stop(): Promise<boolean>;
+    on(cb: (ev: "data" | "exit", payload: unknown) => void): () => void;
+  };
   /** `process.platform` of the shell, available before the first paint. */
   platform: string;
   saveDialog(defaultName: string, filters: { name: string; extensions: string[] }[]): Promise<string | null>;
@@ -269,7 +309,7 @@ export interface DesktopBridge {
     /** `key`: undefined keeps the stored key, "" clears it. A remote host asks the user in a native dialog. */
     set(s: { endpoint: string; model: string; key?: string; redactStrings?: boolean; redactIps?: boolean }): Promise<AiSettings>;
     ask(req: {
-      task: "explain" | "name" | "suspicious" | "chat" | "triage" | "triageChat";
+      task: "explain" | "name" | "suspicious" | "chat" | "triage" | "triageChat" | "weakness" | "agent";
       /** Interface language, for the native confirmation dialog. */
       lang?: "uk" | "en";
       /** `chat` and `triageChat` only: the question, and the earlier turns (user, assistant, user, …). */
@@ -406,6 +446,15 @@ export class Session {
 
   info = () => this.c<BinaryInfo>("info");
   triage = () => this.c<TriageReport>("triage");
+  parts = () => this.c<FileParts>("parts");
+  weaknesses = () => this.c<WeaknessReport>("weaknesses");
+  verdict = (lang: "en" | "uk") => this.c<ProgramVerdict>("verdict", { lang });
+  detectedLibraries = () => this.c<DetectedLibrary[]>("detectedLibraries");
+  sbom = () => this.c<Record<string, unknown>>("sbom");
+  structureMap = () => this.c<StructureMap>("structureMap");
+  report = (lang: "en" | "uk") => this.c<string>("report", { lang });
+  externalFormats = () => this.c<ExternalFormatHint[]>("externalFormats");
+  linkHar = (har: string) => this.c<HarLink[]>("linkHar", { har });
   stats = () => this.c<AnalysisStats>("stats");
   functions = () => this.c<FunctionSummary[]>("functions");
   symbols = () => this.c<Symbol[]>("symbols");

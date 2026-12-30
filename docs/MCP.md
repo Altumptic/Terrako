@@ -4,7 +4,7 @@
 
 ## Getting it
 
-Download it from [Releases](https://github.com/Altumptic/Terrako/releases/latest): `paranoia-cli-vX.Y.Z-windows-x64.exe` (rename it to `paranoia.exe` if you like), or `paranoia-cli-vX.Y.Z-<linux|macos>-<arch>.tar.gz` for Linux (x64, ARM64) and macOS (ARM64, x64) from v0.8.0 on. You can also build it with `cargo install --path crates/paranoia-cli`.
+Download it from [Releases](https://github.com/Altumptic/Terrako/releases/latest): `terrako-cli-vX.Y.Z-windows-x64.exe` (rename it to `paranoia.exe` if you like), or `terrako-cli-vX.Y.Z-<linux|macos>-<arch>.tar.gz` for Linux (x64, ARM64) and macOS (ARM64, x64) from v0.8.0 on. You can also build it with `cargo install --path crates/paranoia-cli`.
 
 ## Connecting a client
 
@@ -59,12 +59,12 @@ The model behind the agent is the agent's business: any model your client suppor
 ## Options
 
 - `--root DIR`: a folder files may be opened from. Without it, the current directory.
-- `--allow-writes`: also offer `rename`, `set_comment` and `rename_variable`. Changes are kept in memory for the session; `export_idc` returns them as an IDC script.
+- `--allow-writes`: also offer `rename`, `set_comment`, `rename_variable`, `set_prototype` and `set_var_type`. Changes are kept in memory for the session; `export_idc` returns them as an IDC script.
 - `--redact-strings`: the file's string contents never reach the agent (see below).
 - `--redact-ips`: also replace constants that look like IP addresses with `<ip#N>` (see below).
 - `--ledger FILE`: write every answer to `FILE` before sending it. If that fails, the answer isn't sent.
 - `--memory [FILE]`: offer `recognize_functions`, which looks the open file up in the function knowledge base ([FUNCTION-MEMORY.md](FUNCTION-MEMORY.md)). Without a path it uses the app's own `memory.redb`. With `--allow-writes` the tool can also apply the names it finds and the local type declarations their variables need.
-- `--workspace [FILE]`: share names with the desktop app. Names, comments and types are loaded from the app's workspace when a file is opened, and with `--allow-writes` each change is saved back. Without a path it uses the app's own workspace (`%APPDATA%\Paranoia\workspace.redb` on Windows, `~/.config/Paranoia/` on Linux, `~/Library/Application Support/Paranoia/` on macOS). The app locks the workspace while it's open, so close it first.
+- `--workspace [FILE]`: share names with the desktop app. Names, comments and types are loaded from the app's workspace when a file is opened, and with `--allow-writes` each change is saved back. Without a path it uses the app's own workspace (`%APPDATA%\Paranoia\workspace.redb` on Windows, `~/.config/Paranoia/` on Linux, `~/Library/Application Support/Paranoia/` on macOS). The app locks the workspace while it's open, so close it first. Each change reads the saved record again before writing it, so names and comments the app saved while the agent had the file open are kept; a record that cannot be read is left as it is and the change is refused.
 
 For a confidential sample and a hosted model:
 
@@ -87,16 +87,23 @@ Every tool takes an optional `binary`, the id `open_binary` returned (default: t
 | `list_types` | Struct and enum definitions from Local Types and debug info (DWARF / PDB) |
 | `read_bytes` | Raw bytes at an address as a hex + ASCII dump (up to 4 096 bytes). Refused while `--redact-strings` or `--redact-ips` is on |
 | `decompile` | Pseudocode of the function at an address |
+| `inspect_function` | Token-saving composite: capped pseudocode, callees and cross references in one call |
+| `decompile_batch` | Decompile up to 8 functions in one call |
 | `disassemble` | Instructions from an address |
 | `function_graph` | Basic blocks and edges |
 | `xrefs_to` | References to an address |
 | `callees` | What a function calls |
+| `weaknesses` | Context-aware dangerous API call sites and missing protections, with addresses and evidence |
+| `structure_map` | Call-graph structure map (user functions and import edges) as a Mermaid flowchart |
+| `report` | Evidence-backed Markdown report (`en` or `uk`) combining verdict, libraries, capabilities, weaknesses and structure map |
+| `verdict` | Evidence-backed summary of the program's likely role and notable indicators (`en` or `uk`) |
+| `sbom` | CycloneDX 1.5 JSON SBOM of detected Go, Cargo and native library modules |
 | `list_strings`, `list_imports`, `list_exports` | Lists, with `filter`, `offset` and `limit` |
 | `search` | Functions, names and strings matching a query |
 | `compare_binaries` | Matches the functions of two open binaries: shared code, changed functions (least similar first), functions in only one of them |
 | `recognize_functions` | Only with `--memory`: functions the knowledge base knows from other files, with the remembered name, the local type declarations their typed variables need, and how similar the code is |
 | `export_idc` | The session's names and comments as an IDC script |
-| `rename`, `set_comment`, `rename_variable`, `set_prototype`, `set_var_type` | Only with `--allow-writes` |
+| `rename`, `set_comment`, `rename_variable`, `set_prototype`, `set_var_type`, `annotate_batch` | Only with `--allow-writes`. Names are at most 512 characters, comments 4096, types and prototypes 1024 (prototypes 512); control characters (line breaks are allowed in comments only), direction overrides and invisible characters are refused |
 
 Results are plain text and capped at 60 000 characters. Long lists say how many items there are and which `offset` to use for the next page.
 

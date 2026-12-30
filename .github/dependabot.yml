@@ -1,18 +1,25 @@
 # Weekly update proposals for pinned actions and dependencies. Every update goes through
-# CI (tests + cargo/npm audit) and review before it is merged.
+# CI (tests + cargo/npm audit) and review before it is merged. A new version waits seven days
+# before it is proposed (Strata DEP-2); security updates are not held back by the cooldown.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
   - package-ecosystem: npm
     directory: /apps/desktop
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5

@@ -33,10 +33,10 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
       - name: Mutation tests (host binaries)
-        run: cargo test --release -p paranoia-core --test real_binaries corrupted
+        run: cargo test --locked --release -p paranoia-core --test real_binaries corrupted
         env:
           PARANOIA_FUZZ_ITERS: "500"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -45,11 +45,12 @@ jobs:
       - name: CLI smoke test (info, triage, query, mcp, memory sync)
         shell: bash
         run: |
-          cargo build --locked -p paranoia-cli
+          cargo build --locked --release -p paranoia-cli
           version=$(node -p 'require("./apps/desktop/package.json").version')
-          bin=target/debug/paranoia
-          [ "$RUNNER_OS" = "Windows" ] && bin=target/debug/paranoia.exe
+          bin=target/release/terrako
+          [ "$RUNNER_OS" = "Windows" ] && bin=target/release/terrako.exe
           node scripts/smoke-cli.mjs --bin "$bin" --sample "$bin" --version "$version"
+          node scripts/perf-budget.mjs --bin "$bin" --sample "$bin"
 
   # Coverage-guided fuzzing (libFuzzer through cargo-fuzz) of every parser that reads an untrusted
   # file: PE/ELF/Mach-O with analysis and decompilation, firmware images, and the PDB, FLIRT, SVD and
@@ -108,14 +109,14 @@ jobs:
       - name: Compare
         run: |
           for seed in 1 2 3 4 5 6; do
-            PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=600 cargo test --release -p paranoia-core --lib thumb_pseudocode_matches_qemu -- --nocapture
+            PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=600 cargo test --locked --release -p paranoia-core --lib thumb_pseudocode_matches_qemu -- --nocapture
           done
           # Thumb-2 `it` blocks (about four functions in five contain one); seed 17 once caught a signedness bug in `?:`
           for seed in 1 2 3 4 5 6 17; do
-            PARANOIA_QEMU_IT=1 PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=2000 cargo test --release -p paranoia-core --lib thumb_pseudocode_matches_qemu -- --nocapture
+            PARANOIA_QEMU_IT=1 PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=2000 cargo test --locked --release -p paranoia-core --lib thumb_pseudocode_matches_qemu -- --nocapture
           done
           for seed in 1 2 3 4 5; do
-            PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=600 cargo test --release -p paranoia-core --lib aarch64_pseudocode_matches_qemu -- --nocapture
+            PARANOIA_QEMU_SEED=$seed PARANOIA_QEMU_FUNCS=600 cargo test --locked --release -p paranoia-core --lib aarch64_pseudocode_matches_qemu -- --nocapture
           done
         env:
           PARANOIA_QEMU: qemu-system-arm
@@ -145,10 +146,10 @@ jobs:
         run: |
           gcc --version | head -1
           for seed in 1 2 3 4 5; do
-            PARANOIA_GCC_SEED=$seed cargo test --release -p paranoia-core --lib compiled_c_pseudocode_matches -- --nocapture
+            PARANOIA_GCC_SEED=$seed cargo test --locked --release -p paranoia-core --lib compiled_c_pseudocode_matches -- --nocapture
           done
           for seed in 1 2 3; do
-            PARANOIA_GCC_SEED=$seed cargo test --release -p paranoia-core --lib compiled_switch_pseudocode_matches -- --nocapture
+            PARANOIA_GCC_SEED=$seed cargo test --locked --release -p paranoia-core --lib compiled_switch_pseudocode_matches -- --nocapture
           done
         env:
           PARANOIA_GCC_RUN: env
@@ -184,7 +185,7 @@ jobs:
       - name: Compare
         run: |
           for seed in 1 2 3; do
-            PARANOIA_GCC_SEED=$seed cargo test --release -p paranoia-core --lib compiled_c_pseudocode_matches -- --nocapture
+            PARANOIA_GCC_SEED=$seed cargo test --locked --release -p paranoia-core --lib compiled_c_pseudocode_matches -- --nocapture
           done
         env:
           PARANOIA_GCC_RUN: env
@@ -194,19 +195,18 @@ jobs:
       - name: Compare switches
         run: |
           for seed in 1 2 3; do
-            PARANOIA_GCC_SEED=$seed cargo test --release -p paranoia-core --lib compiled_switch_pseudocode_matches -- --nocapture
+            PARANOIA_GCC_SEED=$seed cargo test --locked --release -p paranoia-core --lib compiled_switch_pseudocode_matches -- --nocapture
           done
         env:
           PARANOIA_GCC_RUN: env
           PARANOIA_GCC_TARGET: ${{ matrix.target }}
           PARANOIA_GCC_FUNCS: "40"
       # Floating point: the decompiled C of random float/double functions is compiled natively and must print what the
-      # program built by gcc for the target prints under QEMU (AArch64 has no floating-point pseudocode yet).
+      # program built by gcc for the target prints under QEMU.
       - name: Compare floating point
-        if: matrix.target != 'aarch64'
         run: |
           for seed in 1 2 3; do
-            PARANOIA_GCC_SEED=$seed cargo test --release -p paranoia-core --lib compiled_float_pseudocode_matches -- --nocapture
+            PARANOIA_GCC_SEED=$seed cargo test --locked --release -p paranoia-core --lib compiled_float_pseudocode_matches -- --nocapture
           done
         env:
           PARANOIA_GCC_RUN: env
@@ -231,12 +231,12 @@ jobs:
       - name: Install clang and lld
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
       - name: Compare
-        run: cargo test -p paranoia-core --test cpp_classes -- --nocapture
+        run: cargo test --locked -p paranoia-core --test cpp_classes -- --nocapture
         env:
           PARANOIA_REQUIRE_CPP: "1"
 
-  # Function discovery and naming on binaries from gcc, clang and rustc (ELF) and clang (Mach-O): the symbol table of
-  # the unstripped build is the ground truth, the tool opens the stripped one. See bench/toolchains.mjs.
+  # Function discovery and naming on binaries from gcc, clang and rustc (ELF), clang (Mach-O) and MSVC (PE): the symbol
+  # table (or the linker map) is the ground truth, the tool opens the program without symbols. See bench/toolchains.mjs.
   toolchains:
     name: Toolchain corpus (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -244,7 +244,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -254,9 +254,9 @@ jobs:
           toolchain: 1.94.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build the CLI
-        run: cargo build --release -p paranoia-cli
+        run: cargo build --locked --release -p paranoia-cli
       - name: Measure
-        run: node bench/toolchains.mjs --cli target/release/paranoia --out bench/results/toolchains-${{ runner.os }}.json
+        run: node bench/toolchains.mjs --cli target/release/terrako --out bench/results/toolchains-${{ runner.os }}.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -279,7 +279,7 @@ jobs:
       - name: Compare
         run: |
           for seed in 11 12 13 51 52 53; do
-            PARANOIA_X86_SEED=$seed cargo test --release -p paranoia-core --lib x86_pseudocode_matches -- --nocapture
+            PARANOIA_X86_SEED=$seed cargo test --locked --release -p paranoia-core --lib x86_pseudocode_matches -- --nocapture
           done
         env:
           PARANOIA_X86_RUN: env
@@ -306,7 +306,7 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - working-directory: apps/desktop
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npx tsc -b --noEmit
           npm test
           npm run wasm
@@ -330,9 +330,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+          fetch-depth: 0 # the age check compares the lock files with the base branch
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
-          tool: cargo-audit
+          tool: cargo-audit@0.23.0
       - name: RustSec advisories
         run: cargo audit
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -343,9 +344,18 @@ jobs:
       - name: npm advisories
         working-directory: apps/desktop
         run: node ../../scripts/npm-audit-gate.mjs
+      # A version added to a lock file has to be seven days old (Strata DEP-2), unless
+      # scripts/dependency-age-allow.json names the security fix it brings. Dependabot waits
+      # for its cooldown; this also covers a `cargo update` or `npm install` made by hand.
+      - name: New dependency versions are a week old
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: node scripts/dependency-age.mjs --base "$BASE"
 
   # Version numbers (Cargo.toml, Cargo.lock, package.json and its lockfile) must agree, and on
-  # a tag the tag must match them and the CHANGELOG must have its section. docs/RELEASING.md.
+  # a tag the tag must match them, be signed by a maintainer, and the CHANGELOG must have its
+  # section. Nothing is built for a release until this job passes. docs/RELEASING.md.
   release-metadata:
     name: Release metadata
     runs-on: ubuntu-latest
@@ -353,10 +363,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the tag checks read history and main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: node --test scripts/release.test.mjs scripts/flatpak-manifest.test.mjs scripts/winget-manifest.test.mjs scripts/homebrew-manifest.test.mjs scripts/aur-pkgbuild.test.mjs
+      - run: node --test scripts/release.test.mjs scripts/npm-audit-gate.test.mjs scripts/dependency-age.test.mjs scripts/workflow-policy.test.mjs scripts/verify-tag.test.mjs scripts/security-docs.test.mjs scripts/perf-budget.test.mjs scripts/flatpak-manifest.test.mjs scripts/winget-manifest.test.mjs scripts/homebrew-manifest.test.mjs scripts/aur-pkgbuild.test.mjs
       - name: Versions agree
         run: node scripts/release.mjs check
       - name: Tag matches the files and the changelog
@@ -364,14 +375,38 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: node scripts/release.mjs check --tag "$TAG"
+      # The key file is read from main: a tagged tree cannot bring its own key. checkout may
+      # leave the tag pointing straight at the commit, so the tag object is fetched again.
+      - name: The tag is signed by a maintainer key
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git fetch --no-tags --force origin "+refs/tags/$TAG:refs/tags/$TAG"
+          git fetch --no-tags origin main
+          git show "FETCH_HEAD:keys/allowed_signers" > "$RUNNER_TEMP/allowed_signers"
+          node scripts/verify-tag.mjs --tag "$TAG" --signers "$RUNNER_TEMP/allowed_signers"
+      # A final tag needs a candidate of its version that has been public long enough and has
+      # the same code, or an "Urgent:" and a "Tested instead:" line in the CHANGELOG (REL-5).
+      - name: A release candidate was public long enough
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | {tag_name, prerelease, draft, published_at}' > "$RUNNER_TEMP/releases.jsonl"
+          node scripts/release.mjs rc-gate --tag "$TAG" --releases "$RUNNER_TEMP/releases.jsonl"
 
   # The command-line tool for Linux and macOS, built natively on each platform. Linux builds
   # are static (musl), so they run on any distribution. Pure Rust, no C toolchain needed.
   cli:
     name: CLI (${{ matrix.name }})
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [engine]
+    needs: [engine, release-metadata]
     runs-on: ${{ matrix.os }}
+    # Signing secrets belong in the `release` environment (v* tags only). A manual run has none.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     strategy:
       fail-fast: true
       matrix:
@@ -400,7 +435,7 @@ jobs:
           CERT: ${{ secrets.MACOS_CERTIFICATE }}
           CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
-          bin="target/${{ matrix.target }}/release/paranoia"
+          bin="target/${{ matrix.target }}/release/terrako"
           if [ -n "$CERT" ]; then
             keychain="$RUNNER_TEMP/paranoia-cli-signing.keychain-db"
             kc_pass="$(openssl rand -hex 16)"
@@ -425,25 +460,26 @@ jobs:
         if: matrix.name != 'macos-x64'
         with:
           node-version: 22
+          package-manager-cache: false
       # Smoke test where the binary runs natively (not the Intel build on an Apple Silicon runner).
       - name: Check
         if: matrix.name != 'macos-x64'
         run: |
           version=$(node -p 'require("./apps/desktop/package.json").version')
-          bin="./target/${{ matrix.target }}/release/paranoia"
+          bin="./target/${{ matrix.target }}/release/terrako"
           node scripts/smoke-cli.mjs --bin "$bin" --sample "$bin" --version "$version"
       - name: Package
         shell: bash
         run: |
           # A branch name can hold a slash (workflow_dispatch from feature/x); a tag never does.
-          name="paranoia-cli-${GITHUB_REF_NAME//\//-}-${{ matrix.name }}"
+          name="terrako-cli-${GITHUB_REF_NAME//\//-}-${{ matrix.name }}"
           mkdir "$name"
-          cp "target/${{ matrix.target }}/release/paranoia" LICENSE "$name/"
+          cp "target/${{ matrix.target }}/release/terrako" LICENSE "$name/"
           tar -czf "$name.tar.gz" "$name"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-${{ matrix.name }}
-          path: paranoia-cli-*.tar.gz
+          path: terrako-cli-*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -451,8 +487,10 @@ jobs:
   cli-windows:
     name: CLI (windows-x64)
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    needs: [engine]
+    needs: [engine, release-metadata]
     runs-on: windows-latest
+    # Signing secrets belong in the `release` environment (v* tags only). A manual run has none.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -480,9 +518,9 @@ jobs:
               Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
               Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
             if (-not $signtool) { throw "signtool.exe not found on runner" }
-            & $signtool sign /f $pfx /p $env:CERT_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 "target\release\paranoia.exe"
+            & $signtool sign /f $pfx /p $env:CERT_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 "target\release\terrako.exe"
             if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE" }
-            $sig = Get-AuthenticodeSignature "target\release\paranoia.exe"
+            $sig = Get-AuthenticodeSignature "target\release\terrako.exe"
             if ($sig.Status -ne "Valid") { throw "Unexpected Authenticode status: $($sig.Status)" }
             Write-Host "::notice::Signed Windows CLI with Authenticode"
           } finally {
@@ -491,18 +529,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Check
         shell: bash
         run: |
           version=$(node -p 'require("./apps/desktop/package.json").version')
-          node scripts/smoke-cli.mjs --bin ./target/release/paranoia.exe --sample ./target/release/paranoia.exe --version "$version"
+          node scripts/smoke-cli.mjs --bin ./target/release/terrako.exe --sample ./target/release/terrako.exe --version "$version"
       - name: Package
         shell: bash
-        run: cp target/release/paranoia.exe "paranoia-cli-${GITHUB_REF_NAME//\//-}-windows-x64.exe"
+        run: cp target/release/terrako.exe "terrako-cli-${GITHUB_REF_NAME//\//-}-windows-x64.exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-windows-x64
-          path: paranoia-cli-*-windows-x64.exe
+          path: terrako-cli-*-windows-x64.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -513,7 +552,10 @@ jobs:
   desktop:
     name: Desktop (${{ matrix.name }})
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [release-metadata]
     runs-on: ${{ matrix.os }}
+    # Signing secrets belong in the `release` environment (v* tags only). A manual run has none.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -543,23 +585,25 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Build engine
         shell: bash
         run: |
           target="${{ matrix.rust_target }}"
           if [ -n "$target" ]; then
-            cargo build --release --locked -p paranoia-engine --target "$target"
+            cargo build --release --locked -p paranoia-engine -p paranoia-cli --target "$target"
             mkdir -p target/release
-            cp "target/$target/release/paranoia-engine" target/release/paranoia-engine
-            chmod +x target/release/paranoia-engine
+            cp "target/$target/release/terrako-engine" target/release/terrako-engine
+            cp "target/$target/release/terrako" target/release/terrako
+            chmod +x target/release/terrako-engine target/release/terrako
           else
-            cargo build --release --locked -p paranoia-engine
+            cargo build --release --locked -p paranoia-engine -p paranoia-cli
           fi
       - name: Build UI (web engine, type-checked bundle)
         working-directory: apps/desktop
         shell: bash
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run wasm
           npm run build
       # Authenticode: add WINDOWS_CERTIFICATE (base64 .pfx) and WINDOWS_CERTIFICATE_PASSWORD as
@@ -650,12 +694,12 @@ jobs:
           version=$(node -p 'require("./package.json").version')
           case "${{ matrix.platform }}" in
             win)
-              engine="out/${{ matrix.app_dir }}/resources/engine/paranoia-engine.exe"
-              test -f "out/Paranoia-Setup-$version.exe"
-              test -f "out/Paranoia-$version-portable.exe"
+              engine="out/${{ matrix.app_dir }}/resources/engine/terrako-engine.exe"
+              test -f "out/Terrako-Setup-$version.exe"
+              test -f "out/Terrako-$version-portable.exe"
               if [ -n "${CSC_LINK:-}" ]; then
                 pwsh -NoProfile -Command '
-                  foreach ($f in @("out/Paranoia-Setup-'"$version"'.exe", "out/Paranoia-'"$version"'-portable.exe", "'"$engine"'")) {
+                  foreach ($f in @("out/Terrako-Setup-'"$version"'.exe", "out/Terrako-'"$version"'-portable.exe", "'"$engine"'")) {
                     $sig = Get-AuthenticodeSignature $f
                     if ($sig.Status -ne "Valid") { throw "$f Authenticode status: $($sig.Status)" }
                     Write-Host "Authenticode OK: $f"
@@ -663,51 +707,51 @@ jobs:
               fi
               ;;
             linux)
-              engine="out/${{ matrix.app_dir }}/resources/engine/paranoia-engine"
+              engine="out/${{ matrix.app_dir }}/resources/engine/terrako-engine"
               test -x "$engine"
-              appimage="out/Paranoia-$version-linux-${{ matrix.appimage_arch }}.AppImage"
-              deb="out/Paranoia-$version-linux-${{ matrix.deb_arch }}.deb"
+              appimage="out/Terrako-$version-linux-${{ matrix.appimage_arch }}.AppImage"
+              deb="out/Terrako-$version-linux-${{ matrix.deb_arch }}.deb"
               test -f "$appimage"
               test -f "$deb"
               # The deb must carry the engine and its control fields must be usable.
               dpkg-deb --info "$deb" > /tmp/deb-info.txt
-              grep -q "Package: paranoia" /tmp/deb-info.txt
+              grep -q "Package: terrako" /tmp/deb-info.txt
               grep -qE "Maintainer: (Paranoia|Terrako) contributors" /tmp/deb-info.txt
               dpkg-deb --contents "$deb" > /tmp/deb-contents.txt
-              grep -q "resources/engine/paranoia-engine" /tmp/deb-contents.txt
+              grep -q "resources/engine/terrako-engine" /tmp/deb-contents.txt
               # Install the .deb cleanly and verify the installed engine and desktop entry.
               sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends "./$deb"
-              test -x /opt/Paranoia/resources/engine/paranoia-engine
-              /opt/Paranoia/resources/engine/paranoia-engine --version
-              test -f /usr/share/applications/paranoia.desktop
+              test -x /opt/Terrako/resources/engine/terrako-engine
+              /opt/Terrako/resources/engine/terrako-engine --version
+              test -f /usr/share/applications/terrako.desktop
               # Extract the AppImage and verify its bundled engine runs.
               chmod +x "$appimage"
               ai_tmp=$(mktemp -d)
-              (cd "$ai_tmp" && "$OLDPWD/$appimage" --appimage-extract >/dev/null && ./squashfs-root/resources/engine/paranoia-engine --version)
+              (cd "$ai_tmp" && "$OLDPWD/$appimage" --appimage-extract >/dev/null && ./squashfs-root/resources/engine/terrako-engine --version)
               rm -rf "$ai_tmp"
               ;;
             mac)
-              engine="out/${{ matrix.app_dir }}/Paranoia.app/Contents/Resources/engine/paranoia-engine"
+              engine="out/${{ matrix.app_dir }}/Terrako.app/Contents/Resources/engine/terrako-engine"
               test -x "$engine"
               # An unsigned bundle will not start on Apple Silicon: the app must carry a valid
               # signature (ad-hoc when no Developer ID is configured) and its nested code must
               # verify. This fails the job before a broken .dmg/.zip is published.
-              codesign --verify --deep --strict "out/${{ matrix.app_dir }}/Paranoia.app"
-              dmg="out/Paranoia-$version-mac-${{ matrix.arch }}.dmg"
+              codesign --verify --deep --strict "out/${{ matrix.app_dir }}/Terrako.app"
+              dmg="out/Terrako-$version-mac-${{ matrix.arch }}.dmg"
               test -f "$dmg"
-              test -f "out/Paranoia-$version-mac-${{ matrix.arch }}.zip"
-              unzip -l "out/Paranoia-$version-mac-${{ matrix.arch }}.zip" > /tmp/zip-list.txt
-              grep -q "Paranoia.app/Contents/Resources/engine/paranoia-engine" /tmp/zip-list.txt
+              test -f "out/Terrako-$version-mac-${{ matrix.arch }}.zip"
+              unzip -l "out/Terrako-$version-mac-${{ matrix.arch }}.zip" > /tmp/zip-list.txt
+              grep -q "Terrako.app/Contents/Resources/engine/terrako-engine" /tmp/zip-list.txt
               # Mount the DMG and verify the nested .app signature inside the actual image.
               mnt="$RUNNER_TEMP/paranoia-dmg"
               mkdir -p "$mnt"
               trap 'hdiutil detach "$mnt" -quiet || true' EXIT
               hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
-              codesign --verify --deep --strict "$mnt/Paranoia.app"
+              codesign --verify --deep --strict "$mnt/Terrako.app"
               hdiutil detach "$mnt" -quiet
               trap - EXIT
               if [ "${MACOS_NOTARIZE:-}" = "1" ]; then
-                spctl --assess --type execute --verbose=4 "out/${{ matrix.app_dir }}/Paranoia.app"
+                spctl --assess --type execute --verbose=4 "out/${{ matrix.app_dir }}/Terrako.app"
                 xcrun stapler validate "$dmg"
               fi
               ;;
@@ -715,7 +759,7 @@ jobs:
           if [ "${{ matrix.run_engine }}" = "true" ]; then
             got=$("$engine" --version)
             echo "$got"
-            case "$got" in "paranoia-engine $version ("*) ;; *) echo "unexpected version line: $got"; exit 1 ;; esac
+            case "$got" in "terrako-engine $version ("*) ;; *) echo "unexpected version line: $got"; exit 1 ;; esac
           else
             # The Intel build cannot run on the Apple Silicon runner: check the file type instead.
             arch=$(file "$engine")
@@ -737,7 +781,7 @@ jobs:
         shell: bash
         run: |
           version=$(node -p 'require("./apps/desktop/package.json").version')
-          sample=target/release/paranoia-engine
+          sample=target/release/terrako-engine
           [ "${{ matrix.platform }}" = "win" ] && sample=$sample.exe
           cmd=(node scripts/smoke-app.mjs --dir "apps/desktop/out/${{ matrix.app_dir }}" --file "$sample" --version "$version" --shot "$RUNNER_TEMP/launch-${{ matrix.name }}.png")
           if [ "${{ matrix.platform }}" = "linux" ]; then
@@ -765,13 +809,61 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The two SBOMs, made with read rights only: the job that signs installs no packages.
+  # One lists the Rust crates of Cargo.lock, one the npm packages of the lock file, development
+  # dependencies included on purpose: Electron and the UI libraries are devDependencies that end
+  # up inside the app.
+  sbom:
+    name: SBOM
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [release-metadata]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: File names
+        shell: bash
+        run: |
+          mkdir sbom
+          # A branch name can hold a slash (workflow_dispatch from feature/x); a tag never does.
+          echo "SBOM_NAME=terrako-${GITHUB_REF_NAME//\//-}" >> "$GITHUB_ENV"
+      - name: SBOM — Rust crates (CycloneDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: Cargo.lock
+          format: cyclonedx-json
+          output-file: sbom/${{ env.SBOM_NAME }}-rust.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      # Only the installed dependency tree is needed for `npm sbom`, not Electron's binaries.
+      - name: Install npm dependencies for the SBOM
+        working-directory: apps/desktop
+        run: npm ci --ignore-scripts
+      - name: SBOM — npm packages (CycloneDX)
+        shell: bash
+        working-directory: apps/desktop
+        run: npm sbom --sbom-format cyclonedx --sbom-type application > "../../sbom/$SBOM_NAME-npm.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/*.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+
   # One publish job for every platform: collect the smoke-tested packages, checksum all of them,
   # sign the checksums with Sigstore, attest provenance and both SBOMs, and create the release.
+  # It alone can write or sign, so it installs no packages and restores no cache (Strata REL-9).
   publish:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [engine, thumb-qemu, x86-native, gcc-native, gcc-cross, cpp-classes, frontend, audit, release-metadata, cli, cli-windows, desktop]
+    needs: [engine, thumb-qemu, x86-native, gcc-native, gcc-cross, cpp-classes, frontend, audit, release-metadata, cli, cli-windows, desktop, sbom]
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write # upload release assets
       id-token: write # Sigstore keyless signing and attestations (OIDC, no stored keys)
@@ -783,6 +875,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
       - name: Collect desktop packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -795,6 +888,11 @@ jobs:
           pattern: cli-*
           path: release
           merge-multiple: true
+      - name: Collect the SBOMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: release
       - name: List release files
         run: ls -l release
       # The notes are the CHANGELOG section plus the download table and verification steps.
@@ -816,25 +914,6 @@ jobs:
           actual=$(wc -l < SHA256SUMS)
           echo "packages: $expected, checksums: $actual"
           test "$expected" -eq "$actual"
-      # Two SBOMs: Rust crates from Cargo.lock, and npm packages from the lockfile. The npm
-      # one includes development dependencies on purpose: Electron and the UI libraries are
-      # devDependencies that end up inside the app.
-      - name: SBOM — Rust crates (CycloneDX)
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          file: Cargo.lock
-          format: cyclonedx-json
-          output-file: release/paranoia-${{ github.ref_name }}-rust.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
-      # Only the installed dependency tree is needed for `npm sbom`, not Electron's binaries.
-      - name: Install npm dependencies for the SBOM
-        working-directory: apps/desktop
-        run: npm ci --ignore-scripts
-      - name: SBOM — npm packages (CycloneDX)
-        shell: bash
-        working-directory: apps/desktop
-        run: npm sbom --sbom-format cyclonedx --sbom-type application > "../../release/paranoia-${{ github.ref_name }}-npm.cdx.json"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.3
@@ -863,7 +942,7 @@ jobs:
             release/*.deb
             release/*.dmg
             release/*.zip
-          sbom-path: release/paranoia-${{ github.ref_name }}-rust.cdx.json
+          sbom-path: release/terrako-${{ github.ref_name }}-rust.cdx.json
       - name: SBOM attestation (npm)
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
@@ -874,15 +953,14 @@ jobs:
             release/*.deb
             release/*.dmg
             release/*.zip
-          sbom-path: release/paranoia-${{ github.ref_name }}-npm.cdx.json
-      # A tag with a suffix (v0.10.0-rc.1) is a release candidate: marked pre-release and never
-      # "latest", so the in-app update check and the Releases page keep pointing at the last release.
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+          sbom-path: release/terrako-${{ github.ref_name }}-npm.cdx.json
+      # Draft first, publish after every file is on it: an immutable release takes no more files,
+      # and this action publishes a pre-release before it uploads (Strata REL-8).
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           name: Terrako ${{ github.ref_name }}
           body_path: ${{ runner.temp }}/NOTES.md
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ !contains(github.ref_name, '-') }}
+          draft: true
           files: |
             release/*.exe
             release/*.tar.gz
@@ -892,7 +970,45 @@ jobs:
             release/*.zip
             release/SHA256SUMS
             release/SHA256SUMS.sigstore.json
-            release/paranoia-*.cdx.json
+            release/terrako-*.cdx.json
+      # A tag with a suffix (v0.10.0-rc.1) is a release candidate: marked pre-release and never
+      # "latest", so the in-app update check and the Releases page keep pointing at the last release.
+      - name: Publish the draft once every file is on it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd release && stat -c '%n %s' -- *.exe *.tar.gz *.AppImage *.deb *.dmg *.zip SHA256SUMS SHA256SUMS.sigstore.json terrako-*.cdx.json) \
+            | LC_ALL=C sort > "$RUNNER_TEMP/expected-assets.txt"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"' \
+            | LC_ALL=C sort > "$RUNNER_TEMP/uploaded-assets.txt"
+          diff "$RUNNER_TEMP/expected-assets.txt" "$RUNNER_TEMP/uploaded-assets.txt"
+          case "$TAG" in
+            *-*) gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false ;;
+            *) gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest ;;
+          esac
+      # Until release immutability is turned on in the repository settings there is no lock to
+      # check, and the step says so. With it on, a release that does not verify fails the run.
+      - name: The published release is locked and holds these files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .immutable)" != "true" ]; then
+            echo "::warning::release $TAG is not immutable: turn on release immutability in the repository settings (Strata REL-8)"
+            exit 0
+          fi
+          # The release attestation can take a moment to appear.
+          for attempt in 1 2 3 4 5 6; do
+            gh release verify "$TAG" --repo "$GITHUB_REPOSITORY" && break
+            if [ "$attempt" = 6 ]; then exit 1; fi
+            sleep 10
+          done
+          while read -r name _; do
+            gh release verify-asset "$TAG" "release/$name" --repo "$GITHUB_REPOSITORY"
+          done < "$RUNNER_TEMP/expected-assets.txt"
       - name: Generate package-manager manifests (final releases only)
         if: ${{ !contains(github.ref_name, '-') }}
         env:

@@ -4,13 +4,13 @@ Terrako is in class C, local-first tooling (a reverse-engineering tool, offline,
 
 Status key: ✅ met · ⚠️ met with an exception · ➖ not applicable to class C · ❌ not met
 
-Claim: **Built to Strata 1.1, class C, self-assessed on 2026-12-18**, with the exceptions listed below. Strata (<https://altumptic.com/standards>) is the Altumptic Product Security Baseline; 1.1 has been final since 2026-12-10. Nobody independent has audited this page.
+Claim: **Built to Strata 1.2, class C, self-assessed on 2026-12-28**, with the exceptions listed below. Strata (<https://altumptic.com/standards>) is the Altumptic Product Security Baseline; 1.2 adds explicit crypto migration planning (CRY-3), signed tags / release locks (REL-8/9), dependency age checks (DEP-2), and AI/MCP transparency controls (AI-1/2). Nobody independent has audited this page.
 
 ## Labels
 
 `PSB-C` · `EARLY` · `SIGNED` · `ATTESTED` · `SBOM` · `NO-TELEMETRY` · `LOCAL-FIRST` · `AUDIT:NONE` · `DISCLOSURE:OK`
 
-`EARLY` is the version label of a 0.y.z release: only the latest release is supported ([SECURITY.md](../SECURITY.md#supported-versions)). `SIGNED` means signed checksums: `SHA256SUMS` carries a Sigstore keyless signature whose identity is this repository's release workflow (see [VERIFY.md](VERIFY.md)). The Windows executables themselves are **not** Authenticode-signed yet (exception PSB-EX-1), and the macOS builds are ad-hoc signed rather than Developer ID-signed and notarised (exception PSB-EX-5).
+`EARLY` is the version label of a 0.y.z release: fixes ship in the newest release only ([SECURITY.md](../SECURITY.md#supported-versions)). `SIGNED` means signed checksums: `SHA256SUMS` carries a Sigstore keyless signature whose identity is this repository's release workflow (see [VERIFY.md](VERIFY.md)). The Windows executables themselves are **not** Authenticode-signed yet (exception PSB-EX-1), and the macOS builds are ad-hoc signed rather than Developer ID-signed and notarised (exception PSB-EX-5).
 
 ## 0. Principles
 
@@ -28,6 +28,7 @@ Claim: **Built to Strata 1.1, class C, self-assessed on 2026-12-18**, with the e
 | Requirement | Status | Notes |
 | --- | --- | --- |
 | Allowed algorithms only | ✅ | SHA-256 for identity and integrity; Sigstore (ECDSA P-256 with Fulcio, justified by the Sigstore ecosystem) for signatures. MD5 / SHA-1 are displayed for file identification only, never for a security decision |
+| Every algorithm listed, with what replaces RSA and elliptic curves (1.2, CRY-3) | ✅ | [SECURITY-DESIGN.md § Hashes and crypto](SECURITY-DESIGN.md#hashes-and-crypto); `scripts/security-docs.test.mjs` |
 | Keys and secrets | ➖ | The product holds no keys of its own. The optional AI assistant can store the user's own API key, encrypted with the OS keystore (`safeStorage`) and never exposed to the page. CI uses OIDC tokens for signing; the optional Authenticode certificate would live in GitHub encrypted secrets |
 | Data at rest | ➖ | Only the user's own annotations and recent-file list, stored locally ([data stored](SECURITY-DESIGN.md#data-stored)) |
 | Data in transit | ➖ | No network traffic unless the user connects the debugger to a GDB server (confirmed in a native dialog, [§ Remote debugging](SECURITY-DESIGN.md#remote-debugging)), presses Check for updates (one request to the GitHub release list, [§ Update check](SECURITY-DESIGN.md#update-check)) or configures the optional AI assistant: loopback by default, `https://` otherwise, with native consent ([SECURITY-DESIGN.md § AI assistant](SECURITY-DESIGN.md#ai-assistant)). The MCP server (`paranoia mcp`) uses stdio only ([SECURITY-DESIGN.md § MCP server](SECURITY-DESIGN.md#mcp-server)) |
@@ -55,12 +56,14 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | Semantic Versioning, pre-releases as `-rc.N` | ✅ | `scripts/release.mjs check` |
 | One version everywhere (tag, file names, `--version`, About, README) | ✅ | From 0.10.0-rc.2 the files carry the candidate suffix and `scripts/release.mjs check --tag` fails the release when the tag differs. 0.10.0-rc.1, published earlier, says `0.10.0` inside |
 | Pre-releases are never "Latest"; an update never offers one to a stable user | ✅ | `scripts/release.mjs`, `electron/update.test.cjs` |
-| Stable means checked (14 / 7 / 1 day candidate, no open Critical or High) | ➖ | Early (0.y.z) line: no Stable release yet |
-| Releases are built and signed by CI from a signed tag | ⚠️ | CI builds, signs and attests every file from the tag (`ci.yml` publish job; nothing is uploaded by hand). The tags are annotated but not cryptographically signed. PSB-EX-9 |
+| Stable means checked (14 / 7 / 1 day candidate, no open Critical or High) | ➖ | Early (0.y.z) line: no Stable release yet. CI already refuses a final tag without a candidate of that age (`scripts/release.mjs rc-gate`) |
+| Releases are built and signed by CI from a signed tag | ⚠️ | CI builds, signs and attests every file from the tag (`ci.yml` publish job; nothing is uploaded by hand). The tags are annotated but not cryptographically signed: the check is wired (`scripts/verify-tag.mjs`) and enforces once `keys/allowed_signers` lists a key. PSB-EX-9 |
 | Honest, dated notes; no silent security fixes | ✅ | CHANGELOG, release notes template |
 | Nothing is deleted | ✅ | A bad release is withdrawn with a notice |
+| The platform locks each release (1.2, REL-8) | ⚠️ | The publish job uploads to a draft, publishes it when complete and verifies the lock (`ci.yml`); GitHub release immutability must be enabled in repository settings by the owner (PSB-EX-11) |
 | Support table with real dates | ✅ | [SECURITY.md](../SECURITY.md#supported-versions) |
-| Response targets (Critical 72 h / 7 days, High 7 / 30 days, Medium 90 days) | ✅ | [SECURITY.md](../SECURITY.md#what-you-can-expect) |
+| Response targets (acknowledgement 72 h; Critical 72 h / 7 days, High 7 / 30 days, Medium 90 days; exploited flaws 24 h / 72 h / 14 days) | ✅ | [SECURITY.md](../SECURITY.md#what-you-can-expect) |
+| Every security fix has an identifier, who is affected and the fixed version (1.2, VUL-3) | ✅ | `scripts/release.mjs check --tag` refuses a *Security* line without them |
 | Marketing words forbidden by the baseline ("military-grade", "unhackable", "100% anonymous", "AI-secured") | ✅ | Not used anywhere in the repository; checked by `scripts/release.mjs check` |
 
 ## 5. Hardened surfaces (desktop)
@@ -71,7 +74,7 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | Auto-update only from a signed channel | ➖ | No auto-update. A user-started check tells you a newer release exists and opens its page; download and verification stay manual |
 | No debug builds on stable | ✅ | DevTools disabled in packaged builds; Electron fuses disable `RunAsNode`, `NODE_OPTIONS`, `--inspect`; asar integrity enforced |
 | CSP without eval | ⚠️ | `script-src 'self' 'wasm-unsafe-eval'`, no `'unsafe-eval'`, no inline script (PSB-EX-2 for `'wasm-unsafe-eval'`) |
-| Renderer isolation | ⚠️ | Sandbox, `contextIsolation`, no Node integration, sender checks on every IPC handler, file allow-list, native confirmations; Electron's extra `file://` privileges kept (PSB-EX-3) |
+| Renderer isolation | ✅ | Sandbox, `contextIsolation`, no Node integration, custom `app://terrako/` protocol (`grantFileProtocolExtraPrivileges` disabled), sender checks on every IPC handler, file allow-list, native confirmations |
 
 ## 6. Privacy
 
@@ -86,10 +89,13 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
+| AI is off until set up and changes nothing without a yes (1.2, AI-1) | ✅ | A sample that carries instructions changes nothing: `a_sample_that_tries_to_instruct_changes_nothing` (`crates/paranoia-cli/src/mcp.rs`) and "an instruction hidden in a sample stays data" (`apps/desktop/electron/ai.test.cjs`). The assistant sends nothing until an endpoint is set |
+| The MCP server lists every tool it offers (1.2, AI-2) | ✅ | `scripts/smoke-cli.mjs` compares `tools/list` with the table in [MCP.md](MCP.md) on every push |
 | Threat model | ✅ | [SECURITY-DESIGN.md](SECURITY-DESIGN.md) (not required for class C, provided anyway) |
 | Pinned dependencies | ✅ | `Cargo.lock`, `package-lock.json`; GitHub Actions pinned to commit SHAs |
-| Audit in CI, critical CVEs block release | ✅ | `audit` job: `cargo audit`, and `npm audit` through `scripts/npm-audit-gate.mjs` (any advisory fails; accepted ones carry an expiry date, see PSB-EX-4, PSB-EX-7, PSB-EX-8 and PSB-EX-10); the publish job depends on it |
+| Audit in CI, critical CVEs block release | ✅ | `audit` job: `cargo audit`, and `npm audit` through `scripts/npm-audit-gate.mjs` (any advisory fails; none is accepted today, and an accepted one would carry an expiry date); the publish job depends on it |
 | CI secrets short-lived | ✅ | Signing and attestations use OIDC; release job has the only write permissions |
+| Release build apart from outside code (1.2, REL-9) | ✅ | No `pull_request_target`, no cache in the jobs that build a release, write rights only in `publish`, which installs nothing: `scripts/workflow-policy.test.mjs` |
 | Second pair of eyes on security diffs | ⚠️ | Single-maintainer project: security-relevant changes are recorded in commit messages and release notes (founder sign-off) |
 | Negative tests for untrusted input | ✅ | Noise and mutation tests in `paranoia-core` (decoders, loaders, type and `.pat` parsers) |
 
@@ -107,15 +113,15 @@ MD5 and SHA-1 appear in the program only to identify files (the hashes and the i
 | --- | --- | --- | --- | --- |
 | PSB-EX-1 | Windows executables are not Authenticode-signed | No code-signing certificate yet ([SIGNING.md](SIGNING.md)) | `SHA256SUMS` + Sigstore signature + GitHub attestations; stated on the README and in every release | 2027-04-30 |
 | PSB-EX-2 | CSP allows `'wasm-unsafe-eval'` | The browser build runs the engine as WebAssembly; the directive allows compiling WebAssembly only, not JavaScript `eval` | No `'unsafe-eval'`, no inline script; the desktop app uses the native engine | 2027-04-30 (review: split desktop and web CSP) |
-| PSB-EX-3 | Electron fuse `grantFileProtocolExtraPrivileges` left on | The app is loaded from `file://` and starts workers from it | Navigation blocked, no remote content, CSP; plan: move to a custom `app://` protocol | 2027-04-30 |
-| PSB-EX-4 | `npm audit` accepts GHSA-g3hv-75wg-m249 (minimatch < 11.0.1, moderate, DoS through glob amplification) | Only electron-builder's packaging tools (`@electron/asar`, `@electron/universal`, `dir-compare`, `filelist`) use it, with fixed glob patterns from our own `package.json`; upstream pins minimatch 3 / 5 / 9, which have no fix. The app has no runtime dependencies and `app.asar` contains no `node_modules` (checked: 34 own files). Re-checked 2026-12-12: minimatch 11.0.12 exists but is a major version the tools do not accept | The gate script fails on every other advisory and on this one after the expiry date; Dependabot proposes electron-builder updates | 2027-01-31 |
 | PSB-EX-5 | macOS builds are ad-hoc signed, not Developer ID-signed or notarised | No Apple Developer Program membership / Developer ID certificate yet ([SIGNING.md](SIGNING.md)); CI signing and notarisation are wired but gated on secrets | `SHA256SUMS` + Sigstore signature + GitHub attestations cover the `.dmg`/`.zip`; the Gatekeeper limitation is stated in the README and [VERIFY.md](VERIFY.md); the app runs after the user allows it once | 2027-04-30 |
-| PSB-EX-7 | `npm audit` accepts minimatch's `escape()` advisory GHSA-c859-jr93-m5j4. (The 22 node-tar advisories this exception covered until 2026-12-23 are gone: `apps/desktop/package.json` overrides tar to 8.1.12, and the Linux packages build the same with it.) | electron-builder's packaging tools use minimatch only for fixed patterns and do not call `escape()`. The app has no runtime dependencies and `app.asar` contains no `node_modules` | The gate script fails on every other advisory and on this one after the expiry date; Dependabot proposes electron-builder updates | 2027-01-31 |
-| PSB-EX-8 | `npm audit` accepts the `glob` advisory GHSA-c6wh-w8c3-cv3g (an absolute `ignore` pattern is skipped when the root path contains braces) | The lockfile has glob 7.2.3, used by `@electron/asar` and (through `rimraf`) `electron-winstaller`; the fix is a new major version (glob 15.0.3 on 2026-12-12; glob 14 per the advisory), which they do not accept. Both run on the build machine with fixed patterns from our own configuration; the app has no runtime dependencies and `app.asar` contains no `node_modules` | The gate script fails on every other advisory and on this one after the expiry date; Dependabot proposes electron-builder updates | 2027-01-31 |
-| PSB-EX-9 | Release tags are not cryptographically signed | No maintainer signing key is set up yet | `main` accepts only signed commits through reviewed pull requests; every release file carries a Sigstore-signed checksum and a build attestation that name the workflow and commit | 2027-04-30 |
-| PSB-EX-10 | `npm audit` accepts the `plist` advisory GHSA-rwwr-mcmf-whxp (uncontrolled recursion in the binary property-list parser) | The lockfile has plist 3.1.0, used by `@electron/osx-sign`, `@electron/universal` and `app-builder-lib`; the fix is plist 5.0.1, a major version they do not accept. It runs on the build machine on property lists from our own configuration and the Electron distribution; the app has no runtime dependencies and `app.asar` contains no `node_modules`. Expires 2027-01-31, then it fails the build again. |
+| PSB-EX-9 | Release tags are not cryptographically signed | No maintainer signing key is set up yet | `main` accepts only signed commits through reviewed pull requests; every release file carries a Sigstore-signed checksum and a build attestation that name the workflow and commit. The release workflow checks tag signatures as soon as `keys/allowed_signers` lists a key, and fails without one after the expiry date (`scripts/verify-tag.mjs`) | 2027-04-30 |
+| PSB-EX-11 | Platform release immutability (REL-8) is not yet enabled on GitHub | Repository setting controlled by the owner | Publish job uploads to a draft, publishes atomically, verifies checksums, and attaches Sigstore signatures + build provenance | 2027-04-30 |
 
 An exception without an expiry date is a violation of the baseline; these are reviewed before every release.
+
+Closed on 2026-12-28: PSB-EX-4, 7, 8 and 10 (advisories in `minimatch`, `glob` and `plist`, used by the packaging tools). The advisory database now lists each of them only for other versions than the ones in `package-lock.json`, and `npm audit` reports nothing for that lockfile. No dependency changed.
+
+Closed on 2026-12-29: PSB-EX-3 (migrated the packaged renderer from `file://` to a confined custom `app://terrako/` protocol and set Electron fuse `grantFileProtocolExtraPrivileges: false`).
 
 ## Release checklist
 
@@ -126,5 +132,5 @@ An exception without an expiry date is a violation of the baseline; these are re
 - [ ] Fail-closed behaviour covered (IPC checks, confirmations)
 - [ ] No new telemetry or network access
 - [ ] Limits, exceptions and audit status updated
-- [ ] SECURITY.md contacts valid; `security.txt` not expired (expires 2027-10-23)
+- [ ] SECURITY.md contacts valid; `security.txt` not expired (expires 2027-12-26)
 - [ ] README and release notes match the shipped version and capabilities

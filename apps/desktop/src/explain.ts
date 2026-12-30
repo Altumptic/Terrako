@@ -39,7 +39,14 @@ export type GlossId =
   | "run"
   | "oom"
   | "dup"
-  | "append";
+  | "append"
+  | "reg"
+  | "ui"
+  | "crypto"
+  | "http"
+  | "thread"
+  | "protect"
+  | "convert";
 
 /** Base names (lower case, decoration stripped) of well-known C library and Windows API functions. */
 const GLOSS: Record<string, GlossId> = {};
@@ -74,6 +81,13 @@ add("net", "socket connect bind listen accept getaddrinfo wsastartup internetope
 add("run", "system execve execv execvp execl execlp fork vfork posix_spawn createprocess createprocessa createprocessw shellexecute winexec");
 add("oom", "xalloc_die xalloc_fail oom out_of_memory memory_exhausted");
 add("dup", "strdup strndup wcsdup xstrdup xstrndup");
+add("reg", "regopenkey regqueryvalue regsetvalue regcreatekey regdeletekey regdeletevalue regenumkey regenumvalue regclosekey");
+add("ui", "createwindow sendmessage postmessage messagebox getwindowtext setwindowtext dialogbox showwindow updatewindow dispatchmessage translatemessage getmessage");
+add("crypto", "cryptencrypt cryptdecrypt crypthashdata cryptgenrandom cryptcreatehash cryptderivekey cryptacquirecontext bcryptencrypt bcryptdecrypt bcryptopenalgorithmprovider evp_encryptinit evp_decryptinit evp_digestinit sha256 sha256_init");
+add("http", "winhttpopen winhttpconnect winhttpopenrequest winhttpsendrequest winhttpreceiveresponse httpopenrequest httpsendrequest internetreadfile internetopenurl curl_easy_perform");
+add("thread", "createthread pthread_create waitforsingleobject waitformultipleobjects resumerthread terminatethread _beginthreadex");
+add("protect", "virtualprotect virtualprotectex mprotect setthreadcontext writeprocessmemory readprocessmemory");
+add("convert", "multibytetowidechar widechartomultibyte cocreateinstance coinitialize coinitializeex");
 
 /** The name without decoration: import prefixes, PLT/thunk marks, fortify suffixes, WinAPI A/W and stdcall suffixes. */
 export function baseName(name: string): string {
@@ -114,6 +128,8 @@ export interface FunctionFacts {
   xrefs: number;
   library?: boolean;
   isImportThunk: boolean;
+  isEntry?: boolean;
+  isExport?: boolean;
   callees: Pick<Callee, "name" | "count" | "is_import">[];
   /** Names already used in the program: a suggestion never repeats one. */
   taken?: ReadonlySet<string>;
@@ -187,6 +203,12 @@ export function explainFunction(f: FunctionFacts): Explanation {
 
   if (f.isImportThunk) {
     sentences.push({ key: "explain.thunk", params: {} });
+    enough = true;
+  } else if (f.isEntry) {
+    sentences.push({ key: "explain.entry", params: {} });
+    enough = true;
+  } else if (f.isExport) {
+    sentences.push({ key: "explain.export", params: {} });
     enough = true;
   } else if (suggestion?.rule === "explain.rule.strdup") {
     sentences.push({ key: "explain.shape.strdup", params: {} });

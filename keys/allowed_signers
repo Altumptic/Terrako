@@ -1,0 +1,11 @@
+# Keys that may sign a release tag, one per line, in the OpenSSH "allowed signers" format:
+#
+#   maintainer@altumptic.com namespaces="git" ssh-ed25519 AAAA...
+#
+# The release workflow reads this file from `main`, not from the tagged tree, so a tag
+# cannot bring its own key. To check a tag yourself (docs/VERIFY.md):
+#
+#   git -c gpg.ssh.allowedSignersFile=keys/allowed_signers tag -v vX.Y.Z
+#
+# No key is listed yet. Until one is, releases go out with unsigned tags (exception
+# PSB-EX-9), and from 1 May 2027 the release workflow refuses to publish.
